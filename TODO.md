@@ -59,6 +59,17 @@ picker.
       (`TOP_SPEED` in `src/auton/auton.hpp`, `profile_max_accel` in
       `src/rw-config.cpp`). In the simulator, with slower acceleration or less
       grip than that, no run came out clean.
+- [ ] **(Optional) Pull test, for the wheels' grip.** The drive log can't measure
+      it. Weigh the robot. On clean tiles, lift down, Brakes on hold (controller
+      menu), hook a luggage scale on low and pull slowly, straight forward or
+      back. Read the force when the wheels start to slide. If they turn instead,
+      the motors gave out and the grip is higher than that. Do it 5 times and
+      take the lowest.
+      - Grip in in/s^2 = pull force / weight * 386. 12 lb on a 15 lb robot is 309.
+      - Keep `profile_max_accel` (`src/rw-config.cpp`, 150) at or below about 40%
+        of the grip: the routes needed that in the simulator. 150 needs about 350.
+      - Lowering it costs time: at 120, Solo AWP ended at 15.1 s in the
+        simulator, too late.
 - [ ] **`Test: turn`** (13 s, use Programming Skills mode) and **`Test: drive`**
       (8 s). Each prints how far off a move ended, its overshoot and its settle
       time. Change `turn_kp` / `turn_kd`, then `distance_kp` / `distance_kd`, in
