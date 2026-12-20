@@ -60,14 +60,28 @@ picker.
       `src/rw-config.cpp`). In the simulator, with slower acceleration or less
       grip than that, no run came out clean.
 - [ ] **(Optional) Pull test, for the wheels' grip.** The drive log can't measure
-      it. Weigh the robot. On clean tiles, lift down, Brakes on hold (controller
-      menu), hook a luggage scale on low and pull slowly, straight forward or
-      back. Read the force when the wheels start to slide. If they turn instead,
-      the motors gave out and the grip is higher than that. Do it 5 times and
-      take the lowest.
-      - Grip in in/s^2 = pull force / weight * 386. 12 lb on a 15 lb robot is 309.
+      it. Bring a luggage scale, strong cord and zip ties.
+      - **Weigh** the robot with the same luggage scale, battery in and lift down:
+        cord under the two inner drive rails, front and back, never by the claw
+        or the lift.
+      - **Hook on at the back:** tie the cord to the back ends of the two inner
+        drive rails (about 1 in off the floor, 7.5 in apart). The CAD has an
+        upright screw with a nylon spacer inside each end. Join the cords in an
+        even V about 2 ft behind the robot and hook the scale there, clear of the
+        ramp plate, the flaps and the chain.
+      - **Pull** on clean tiles with Brakes on HOLD (controller menu) and the
+        sticks let go. Keep the scale low and level, pull straight back, and
+        slowly harder. Film the scale and a wheel: read the force just as the
+        robot slides with its wheels not turning. Do it 5 times and take the
+        lowest.
+      - **If the wheels turn**, the motors gave out (they should hold about 18 lb,
+        calculated). Robot off, zip-tie all four wheels to the rails, and pull
+        again. Cut the ties before driving.
+      - **Grip** in in/s^2 = pull force / weight * 386. 12 lb on a 15 lb robot is
+        309.
       - Keep `profile_max_accel` (`src/rw-config.cpp`, 150) at or below about 40%
-        of the grip: the routes needed that in the simulator. 150 needs about 350.
+        of the grip: the routes needed that in the simulator. 150 needs a grip of
+        about 350, a pull of about 0.9 times the robot's weight.
       - Lowering it costs time: at 120, Solo AWP ended at 15.1 s in the
         simulator, too late.
 - [ ] **`Test: turn`** (13 s, use Programming Skills mode) and **`Test: drive`**
