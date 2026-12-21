@@ -44,6 +44,7 @@
   .note { color: var(--muted); font-size: 12px; }
   .empty { padding: 40px 16px; text-align: center; color: var(--muted); }
   .swatch { width: 22px; height: 0; border-top: 3px solid; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .chip { width: 10px; height: 10px; border-radius: 2px; display: inline-block; vertical-align: -1px; margin-right: 5px; border: 1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -51,6 +52,10 @@
 <script>
 const SIM = /*SIM3D_DATA*/null;
 </script>
+<!-- The robot's CAD drawing (window.ROBOT_MESH): the engine copies sim3d/model/robot-render.js next to the page as
+     robot-mesh-<its hash>.js and points this tag at it, so a replay keeps the robot it was run with after the robot
+     is rebuilt. Without it the robot is drawn as boxes. -->
+<script src="robot-mesh.js"></script>
 <header>
   <h1>RW 3D Sim Replay</h1>
   <span class="sub" id="title"></span>
@@ -62,6 +67,7 @@ const SIM = /*SIM3D_DATA*/null;
       <span>Drag to turn · scroll to zoom · shift-drag or right-drag to move</span>
       <span>Camera: <select id="camera" aria-label="Camera"><option value="follow">Follow the robot</option><option value="top">From above</option><option value="free">Free</option></select></span>
       <span><i class="swatch" style="border-color:var(--true)"></i>where it went <i class="swatch" style="border-color:var(--belief);margin-left:8px"></i>where RW thought</span>
+      <span id="robot-note"></span>
     </div>
   </section>
   <aside>
@@ -93,7 +99,10 @@ const SIM = /*SIM3D_DATA*/null;
   }
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const S = SIM.samples;
-  // Sample: [t, x, y, z, qw, qx, qy, qz, lift, open, held, bx, by, bh, moving, mcl, mx, my, moved]
+  // Sample: [t, x, y, z, qw, qx, qy, qz, lift, open, held, bx, by, bh, moving, mcl, mx, my, moved, mech, ch, mov]
+  // (mech: 7 numbers per SIM.mech body, its pose against its CAD pose in the robot's frame [x, y, z, qw, qx, qy, qz];
+  // ch: SIM.channels' angles in radians; moved / mov: [index, x, y, z, qw, qx, qy, qz] of pieces / SIM.movable parts
+  // that moved, all of them in the first sample)
   // Times are the program's clock, as in the route's own log: the auton starts at SIM.autonStart, after initialize()
   document.getElementById('title').textContent = SIM.name + ' · auton ' + (S[S.length - 1][0] - SIM.autonStart).toFixed(2) + ' s (' + SIM.reason + ') · times from the program\'s start, as in its log';
 
@@ -140,11 +149,17 @@ const SIM = /*SIM3D_DATA*/null;
   const toAxis = new THREE.Matrix4().set(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1);  // (x, y, z) -> (z, x, y)
   const rowMatrix = T => new THREE.Matrix4().set(...T[0], ...T[1], ...T[2], ...T[3]);
 
-  // Fixed parts: goals and stands from their outlines, loaders and toggles from their collision shapes
+  // Fixed parts: goals and stands from their outlines, loaders and toggle mounts from their collision shapes
   const shapes = SIM.shapes.shapes, fixed = SIM.shapes.fixed, hulls = SIM.shapes.hulls || {};
+  const movableShapes = SIM.shapes.movable || {};
+  const hasMovable = Object.keys(movableShapes).length > 0;
   const FIXED_COLOURS = { goal_top: 0x3d4350, stand_black: 0x23262c, stand_centre: 0x23262c, loader: 0x6c7480,
                           loader_bar: 0x8d939e, loader_side: 0x6c7480, toggle_bar: 0x5c6470, toggle_cap: 0xd0d4da, toggle_mount: 0x4a5160 };
+  // (the two mirrored mounts are toggle_mount_021 and toggle_mount_022)
+  const fixedColour = name => FIXED_COLOURS[name] || FIXED_COLOURS[name.replace(/_\d+$/, '')] || 0x777777;
   for (const name in fixed) {
+    // An older field model has the toggles fixed: skip them if this one has them as moving parts
+    if (hasMovable && (name === 'toggle_bar' || name === 'toggle_cap')) continue;
     for (const T of fixed[name]) {
       const placed = rowMatrix(T);
       if (shapes[name]) {
@@ -153,7 +168,7 @@ const SIM = /*SIM3D_DATA*/null;
         const e = k => [0, 1, 2].map(i => (i === k ? 1 : 0));
         const u = e((a + 1) % 3), v = e((a + 2) % 3), w = e(a);
         const toPart = new THREE.Matrix4().set(u[0], v[0], w[0], c[0], u[1], v[1], w[1], c[1], u[2], v[2], w[2], c[2], 0, 0, 0, 1);
-        const mesh = turned(info.profile, z => z, mat(FIXED_COLOURS[name] || 0x777777));
+        const mesh = turned(info.profile, z => z, mat(fixedColour(name)));
         mesh.matrixAutoUpdate = false;
         mesh.matrix.copy(placed).multiply(toPart).multiply(toAxis);
         scene.add(mesh);
@@ -163,13 +178,107 @@ const SIM = /*SIM3D_DATA*/null;
           g.setAttribute('position', new THREE.Float32BufferAttribute(h.v, 3));
           g.setIndex(h.f);
           g.computeVertexNormals();
-          const mesh = new THREE.Mesh(g, mat(FIXED_COLOURS[name] || 0x777777));
+          const mesh = new THREE.Mesh(g, mat(fixedColour(name)));
           mesh.matrixAutoUpdate = false;
           mesh.matrix.copy(placed);
           scene.add(mesh);
         }
       }
     }
+  }
+
+  // Normals that keep a part's edges: each corner averages only the faces within 40 degrees of its own face, so
+  // flat sides stay flat and round parts look round (a drawing choice). P: positions, I: corners, C: colours or null.
+  const CREASE_COS = Math.cos(40 * Math.PI / 180);
+  function creasedGeometry(P, I, C) {
+    const nv = P.length / 3, nt = I.length / 3;
+    const fn = new Float32Array(3 * nt), fu = new Float32Array(3 * nt);  // each face's normal: by its area, and unit
+    for (let t = 0; t < nt; t++) {
+      const a = 3 * I[3 * t], b = 3 * I[3 * t + 1], c = 3 * I[3 * t + 2];
+      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2];
+      const vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, len = Math.hypot(nx, ny, nz);
+      fn[3 * t] = nx; fn[3 * t + 1] = ny; fn[3 * t + 2] = nz;
+      if (len > 0) { fu[3 * t] = nx / len; fu[3 * t + 1] = ny / len; fu[3 * t + 2] = nz / len; }
+    }
+    // The faces round each vertex
+    const start = new Uint32Array(nv + 1);
+    for (let i = 0; i < I.length; i++) start[I[i] + 1]++;
+    for (let v = 0; v < nv; v++) start[v + 1] += start[v];
+    const at = start.slice(0, nv), around = new Uint32Array(I.length);
+    for (let i = 0; i < I.length; i++) around[at[I[i]]++] = (i / 3) | 0;
+    // One vertex out per (vertex, normal): corners with the same normal share it
+    const oP = new Float32Array(3 * I.length), oN = new Float32Array(3 * I.length), oC = C ? new Float32Array(3 * I.length) : null;
+    const oI = new Uint32Array(I.length), first = new Int32Array(nv).fill(-1), next = new Int32Array(I.length);
+    let n = 0;
+    for (let i = 0; i < I.length; i++) {
+      const v = I[i], t = (i / 3) | 0;
+      let x = 0, y = 0, z = 0;
+      for (let j = start[v]; j < start[v + 1]; j++) {
+        const f = around[j];
+        if (f === t || fu[3 * f] * fu[3 * t] + fu[3 * f + 1] * fu[3 * t + 1] + fu[3 * f + 2] * fu[3 * t + 2] >= CREASE_COS) {
+          x += fn[3 * f]; y += fn[3 * f + 1]; z += fn[3 * f + 2];
+        }
+      }
+      let len = Math.hypot(x, y, z);
+      if (!(len > 0)) { x = 0; y = 0; z = 1; len = 1; }
+      x /= len; y /= len; z /= len;
+      let e = first[v];
+      while (e >= 0 && oN[3 * e] * x + oN[3 * e + 1] * y + oN[3 * e + 2] * z < 0.9995) e = next[e];
+      if (e < 0) {
+        e = n++;
+        for (let a = 0; a < 3; a++) { oP[3 * e + a] = P[3 * v + a]; if (C) oC[3 * e + a] = C[3 * v + a]; }
+        oN[3 * e] = x; oN[3 * e + 1] = y; oN[3 * e + 2] = z;
+        next[e] = first[v]; first[v] = e;
+      }
+      oI[i] = e;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(oP.slice(0, 3 * n), 3));
+    g.setAttribute('normal', new THREE.BufferAttribute(oN.slice(0, 3 * n), 3));
+    if (C) g.setAttribute('color', new THREE.BufferAttribute(oC.slice(0, 3 * n), 3));
+    g.setIndex(new THREE.BufferAttribute(oI, 1));
+    return g;
+  }
+
+  // The field's moving parts (the four toggles): their shapes and coloured faces in their own frames
+  // (shapes.json "movable"), placed at the poses the run recorded (sample index 21; the first sample has them all)
+  const movableNames = SIM.movable || Object.keys(movableShapes);
+  const toggleMaterial = mat(FIXED_COLOURS.toggle_bar);
+  const toggleParts = movableNames.map(name => {
+    const info = movableShapes[name];
+    const end = (SIM.toggles || []).find(t => t.name === name) || {};
+    const wall = end.wall || ({ px: '+x wall', nx: '-x wall', py: '+y wall', ny: '-y wall' })[name.slice(7)] || name;
+    if (!info) return { name, wall, end, group: null, faces: [], poses: [] };  // (no shape: only the panel's line)
+    const group = new THREE.Group();
+    for (const h of info.parts || []) group.add(new THREE.Mesh(creasedGeometry(new Float32Array(h.v), new Uint32Array(h.f), null), toggleMaterial));
+    const faces = (info.faces || []).map(f => {
+      const q = f.quad.map(p => new THREE.Vector3(...p));
+      const g = new THREE.BufferGeometry().setFromPoints([q[0], q[1], q[2], q[0], q[2], q[3]]);
+      g.computeVertexNormals();
+      const m = new THREE.MeshStandardMaterial({ color: COLOURS[f.colour] || 0xaaaaaa, roughness: 0.6, metalness: 0, side: THREE.DoubleSide,
+                                                 polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      group.add(new THREE.Mesh(g, m));
+      // Its normal, pointing away from the bar's axis (the body's x axis through its origin)
+      const normal = new THREE.Vector3().subVectors(q[1], q[0]).cross(new THREE.Vector3().subVectors(q[3], q[0])).normalize();
+      const middle = q.reduce((s, p) => s.add(p), new THREE.Vector3()).multiplyScalar(0.25);
+      if (normal.y * middle.y + normal.z * middle.z < 0) normal.negate();
+      return { colour: f.colour, normal };
+    });
+    if (info.pos) group.position.set(...info.pos);
+    if (info.quat) group.quaternion.set(info.quat[1], info.quat[2], info.quat[3], info.quat[0]);
+    scene.add(group);
+    return { name, wall, end, group, faces, poses: [] };
+  });
+  // The colour on top: the face pointing most up
+  const faceDir = new THREE.Vector3();
+  function colourUp(part) {
+    let best = null, bestZ = -2;
+    for (const f of part.faces) {
+      const z = faceDir.copy(f.normal).applyQuaternion(part.group.quaternion).z;
+      if (z > bestZ) { bestZ = z; best = f.colour; }
+    }
+    return best;
   }
 
   // Pieces: two halves each, joined at the body's origin; the body's +z runs out along the second half
@@ -189,8 +298,11 @@ const SIM = /*SIM3D_DATA*/null;
     scene.add(g);
     return { name, kind, group: g, poses: [] };
   });
-  // Each piece's poses, at the samples where it moved
-  S.forEach((s, k) => { for (const p of s[18]) pieces[p[0]].poses.push([k, p]); });
+  // Each piece's and toggle's poses, at the samples where it moved
+  S.forEach((s, k) => {
+    for (const p of s[18]) pieces[p[0]].poses.push([k, p]);
+    for (const p of s[21] || []) if (toggleParts[p[0]]) toggleParts[p[0]].poses.push([k, p]);
+  });
   function poseAt(list, k) {
     let lo = 0, hi = list.length - 1;
     if (hi < 0 || list[0][0] > k) return null;
@@ -198,20 +310,94 @@ const SIM = /*SIM3D_DATA*/null;
     return list[lo][1];
   }
 
-  // The robot: its boxes from sim3d/model/robot.xml (the frame on the robot's body, the claw on the lift)
-  const robot = new THREE.Group(), carriage = new THREE.Group();
-  robot.add(carriage);
+  // ---- The robot ----
+  // `robot` carries the robot's pose. Inside it, each mechanism body (SIM.mech) has a group whose matrix is that
+  // body's pose against its CAD pose in the robot's frame (sample index 19), so a CAD point p is drawn at
+  // robot x mech x p; each spinning part (SIM.channels) has a group that turns about its axis by its channel's angle
+  // (index 20). The drawing is the CAD mesh (robot-mesh.js); SIM.robot's boxes stand in without it.
+  const robot = new THREE.Group();
   scene.add(robot);
-  for (const g of SIM.robot) {
-    const geometry = g.type === 'sphere' ? new THREE.SphereGeometry(g.size[0], 20, 12) : new THREE.BoxGeometry(2 * g.size[0], 2 * g.size[1], 2 * g.size[2]);
-    const mesh = new THREE.Mesh(geometry, mat(g.type === 'sphere' ? 0x202227 : 0xc0392b, g.type === 'sphere' ? undefined : 0.85));
+  const mechIndex = {}, channelIndex = {};
+  (SIM.mech || []).forEach((name, i) => { mechIndex[name] = i; });
+  (SIM.channels || []).forEach((name, i) => { channelIndex[name] = i; });
+  const bodies = { robot }, spinners = [];
+  function bodyGroup(name) {
+    if (!bodies[name]) {
+      const g = new THREE.Group();
+      g.matrixAutoUpdate = false;
+      robot.add(g);
+      bodies[name] = g;
+    }
+    return bodies[name];
+  }
+  // The boxes (each collision shape's bounding box, in the robot's frame at the CAD pose, on the body it moves with)
+  const boxes = [];
+  for (const g of SIM.robot || []) {
+    const sphere = g.type === 'sphere';
+    const geometry = sphere ? new THREE.SphereGeometry(g.size[0], 20, 12) : new THREE.BoxGeometry(2 * g.size[0], 2 * g.size[1], 2 * g.size[2]);
+    const mesh = new THREE.Mesh(geometry, mat(sphere ? 0x202227 : 0xc0392b, sphere ? undefined : 0.85));
     mesh.position.set(...g.pos);
-    (g.body === 1 ? carriage : robot).add(mesh);
+    if (g.quat) mesh.quaternion.set(g.quat[1], g.quat[2], g.quat[3], g.quat[0]);
+    // (an older replay numbered the bodies: 1 = the claw on the lift)
+    bodyGroup(typeof g.body === 'number' ? (g.body === 1 ? 'carriage' : 'robot') : (g.body || 'robot')).add(mesh);
+    boxes.push(mesh);
   }
   const arrow = new THREE.Mesh(new THREE.ConeGeometry(1.2, 3, 16), mat(0xffffff));
   arrow.rotation.x = -Math.PI / 2;
   arrow.position.set(0, 9, 2.5);
   robot.add(arrow);
+  const robotNote = document.getElementById('robot-note');
+  function showBoxes(why) {
+    for (const b of boxes) b.visible = true;
+    arrow.visible = true;
+    robotNote.textContent = why;
+  }
+
+  // The CAD drawing: ROBOT_MESH.data is base64 of a gzip of one block of bytes; each group has its corners'
+  // positions (uint16 x, y, z scaled to the group's box b0..b1, robot frame, CAD pose), colours (uint8 r, g, b,
+  // sRGB) and triangles (uint32 corner indices) at byte offsets pos, col, idx
+  const srgbToLinear = new Float32Array(256).map((_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+  async function drawRobot(M) {
+    const text = atob(M.data), packed = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) packed[i] = text.charCodeAt(i);
+    const buf = await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1, side: THREE.DoubleSide });
+    const made = [];
+    for (const g of M.groups) {
+      const q = new Uint16Array(buf, g.pos, 3 * g.nv), c = new Uint8Array(buf, g.col, 3 * g.nv), I = new Uint32Array(buf, g.idx, g.ni);
+      const P = new Float32Array(3 * g.nv), C = new Float32Array(3 * g.nv);
+      const scale = [0, 1, 2].map(a => (g.b1[a] - g.b0[a]) / 65535);
+      for (let i = 0; i < 3 * g.nv; i++) { const a = i % 3; P[i] = g.b0[a] + q[i] * scale[a]; C[i] = srgbToLinear[c[i]]; }
+      const mesh = new THREE.Mesh(creasedGeometry(P, I, C), material);
+      const follow = g.follow || { type: 'body', body: 'robot' };
+      if (follow.type === 'spin') {
+        const turn = new THREE.Group();
+        turn.matrixAutoUpdate = false;
+        turn.add(mesh);
+        spinners.push({ group: turn, channel: channelIndex[follow.channel], origin: new THREE.Vector3(...follow.origin),
+                        axis: new THREE.Vector3(...follow.axis).normalize() });
+        made.push([follow.body || 'robot', turn]);
+      } else {
+        made.push([follow.body || 'robot', mesh]);
+      }
+    }
+    // All made: swap the boxes for the drawing
+    for (const [body, object] of made) bodyGroup(body).add(object);
+    for (const b of boxes) b.visible = false;
+    arrow.visible = false;
+    robotNote.textContent = '';
+  }
+  const robotMesh = window.ROBOT_MESH;
+  if (robotMesh && robotMesh.version === 1 && typeof DecompressionStream !== 'undefined') {
+    for (const b of boxes) b.visible = false;
+    arrow.visible = false;
+    robotNote.textContent = 'Drawing the robot...';
+    drawRobot(robotMesh).then(() => draw(), e => { console.error(e); showBoxes('The robot\'s CAD drawing didn\'t load (' + e.message + '): boxes instead'); draw(); });
+  } else {
+    showBoxes(!robotMesh ? 'The robot\'s CAD drawing (robot-mesh.js) isn\'t beside this page: boxes instead'
+              : robotMesh.version !== 1 ? 'robot-mesh.js is a version this page doesn\'t read: boxes instead'
+              : 'This browser can\'t unpack the robot\'s CAD drawing: boxes instead');
+  }
 
   // Paths on the floor: where it went, where RW thought
   function pathLine(xi, yi, colour) {
@@ -283,19 +469,58 @@ const SIM = /*SIM3D_DATA*/null;
     '<span class="k">Lift</span><span>' + SIM.liftInPerDeg + ' in per motor degree</span>' +
     '<span class="k">Wheel grip</span><span>' + SIM.grip + ' forward, ' + SIM.sideGrip + ' sideways</span>' +
     '<span class="k">Lift at 0 V</span><span>' + (SIM.liftIdle === 'holds' ? 'holds (SIM3D_LIFT_IDLE=hold)' : 'sinks: up to ' + SIM.liftSag.toFixed(2) + ' in in this run') + '</span>' +
-    '<span class="k">Robot</span><span>15 lb (6.8 kg)</span>' +
+    '<span class="k">Robot</span><span>' + (SIM.robotKg ? (SIM.robotKg / 0.45359237).toFixed(1) + ' lb (' + SIM.robotKg.toFixed(2) + ' kg, from the CAD; not weighed)' : '15 lb (6.8 kg)') + '</span>' +
+    (SIM.flapSweep ? '<span class="k">Flaps</span><span>sweep ' + SIM.flapSweep + ' (SIM3D_FLAP_SWEEP), parked at ' + (SIM.flapPark !== undefined ? SIM.flapPark : 0) +
+      ' deg (SIM3D_FLAP_PARK_DEG)' + (SIM.flapStiff !== undefined ? ', bend ' + SIM.flapStiff + ' N m/rad (SIM3D_FLAP_STIFF)' : '') + '</span>' : '') +
+    (SIM.clawDrag !== undefined ? '<span class="k">Claw drag</span><span>' + SIM.clawDrag + ' N m per arm (SIM3D_CLAW_DRAG)</span>' : '') +
+    (SIM.pawlDeg !== undefined ? '<span class="k">Ratchet</span><span>a click every ' + SIM.pawlDeg + ' deg (SIM3D_PAWL_DEG)</span>' : '') +
     '<span class="k">Field</span><span>' + (SIM.realistic ? 'sensor noise, IMU drift' : 'ideal sensors') + '</span>';
+
+  // A body's turn about an axis (unit vector) from its pose quaternion [x, y, z, w], in degrees
+  function turnAbout(q, ax, ay, az) {
+    let a = 2 * Math.atan2(q[0] * ax + q[1] * ay + q[2] * az, q[3]) * 180 / Math.PI;
+    return a > 180 ? a - 360 : a <= -180 ? a + 360 : a;
+  }
+  // A mechanism body's pose at sample s against its CAD pose: { p: offset [x, y, z], q: turn [x, y, z, w] }, or null
+  function mechPose(s, name) {
+    const m = s[19], i = 7 * mechIndex[name];
+    if (!m || !(mechIndex[name] >= 0) || m.length < i + 7) return null;
+    return { p: [m[i], m[i + 1], m[i + 2]], q: [m[i + 4], m[i + 5], m[i + 6], m[i + 3]] };
+  }
+  const tmpV = new THREE.Vector3(), tmpQ = new THREE.Quaternion(), ONE = new THREE.Vector3(1, 1, 1);
+  const hexColour = c => '#' + (COLOURS[c] || 0xaaaaaa).toString(16).padStart(6, '0');
 
   function draw() {
     const s = S[k];
     robot.position.set(s[1], s[2], s[3]);
-    robot.quaternion.set(s[5], s[6], s[7], s[4]);
-    carriage.position.set(0, 0, s[8]);
+    robot.quaternion.set(s[5], s[6], s[7], s[4]).normalize();
+    for (const name in bodies) {
+      if (name === 'robot') continue;
+      const g = bodies[name], pose = mechPose(s, name);
+      if (pose) g.matrix.compose(tmpV.set(...pose.p), tmpQ.set(...pose.q).normalize(), ONE);
+      else if (name === 'carriage' && !s[19]) g.matrix.makeTranslation(0, 0, s[8]);  // an older replay: the claw's height only
+      else g.matrix.identity();
+      g.matrixWorldNeedsUpdate = true;
+    }
+    const channels = s[20] || [];
+    for (const sp of spinners) {
+      // A turn about the axis through `origin`: x -> origin + R (x - origin)
+      tmpQ.setFromAxisAngle(sp.axis, channels[sp.channel] || 0);
+      tmpV.copy(sp.origin).applyQuaternion(tmpQ);
+      sp.group.matrix.makeRotationFromQuaternion(tmpQ).setPosition(sp.origin.x - tmpV.x, sp.origin.y - tmpV.y, sp.origin.z - tmpV.z);
+      sp.group.matrixWorldNeedsUpdate = true;
+    }
     for (const p of pieces) {
       const pose = poseAt(p.poses, k);
       if (!pose) continue;
       p.group.position.set(pose[1], pose[2], pose[3]);
       p.group.quaternion.set(pose[5], pose[6], pose[7], pose[4]);
+    }
+    for (const t of toggleParts) {
+      const pose = t.group && poseAt(t.poses, k);
+      if (!pose) continue;
+      t.group.position.set(pose[1], pose[2], pose[3]);
+      t.group.quaternion.set(pose[5], pose[6], pose[7], pose[4]).normalize();
     }
     truePath.geometry.setDrawRange(0, k + 1);
     beliefPath.geometry.setDrawRange(0, k + 1);
@@ -318,12 +543,35 @@ const SIM = /*SIM3D_DATA*/null;
     clock.textContent = fmt(s[0]) + ' / ' + fmt(S[S.length - 1][0]) + ' s';
     const err = Math.hypot(s[11] - s[1], s[12] - s[2]);
     const held = s[10] >= 0 ? SIM.pieces[s[10]] : null;
-    document.getElementById('now').innerHTML =
+    // The claw arms' opening (each arm's turn from the CAD pose, + = open: arm_l about +z, arm_r about -z) and the
+    // flaps' turn about their shaft (+x) from the CAD pose
+    const armL = mechPose(s, 'arm_l'), armR = mechPose(s, 'arm_r'), flaps = mechPose(s, 'flaps');
+    const arms = armL && armR ? ' · arms ' + fmt(turnAbout(armL.q, 0, 0, 1), 0) + '°, ' + fmt(turnAbout(armR.q, 0, 0, -1), 0) + '° (left, right)' : '';
+    let rows =
       '<span class="k">Robot</span><span>' + fmt(s[1]) + ', ' + fmt(s[2]) + ' · ' + fmt(heading(s.slice(4, 8)), 1) + '°</span>' +
       '<span class="k">RW thought</span><span>' + fmt(s[11]) + ', ' + fmt(s[12]) + ' · ' + fmt((s[13] % 360 + 360) % 360, 1) + '°</span>' +
       '<span class="k">Off by</span><span class="' + (err > 2 ? 'warn' : 'good') + '">' + fmt(err) + ' in</span>' +
       '<span class="k">Lift</span><span>' + fmt(s[8]) + ' in up (' + fmt(s[8] / SIM.liftInPerDeg, 0) + ' motor deg)</span>' +
-      '<span class="k">Claw</span><span>' + (s[9] > 0.02 ? Math.round(s[9] * 100) + '% open' : 'shut') + (held ? ', holding ' + held[0] + ' (' + (held[1] === 'pin' ? held[2] + '-' + held[3] + ' pin' : 'cup') + ')' : '') + '</span>';
+      '<span class="k">Claw</span><span>' + (s[9] > 0.02 ? Math.round(s[9] * 100) + '% open' : 'shut') + arms + '</span>' +
+      '<span class="k">Holding</span><span>' + (held ? held[0] + ' (' + (held[1] === 'pin' ? held[2] + '-' + held[3] + ' pin' : 'cup') + ')' : 'nothing') + '</span>' +
+      (flaps ? '<span class="k">Flaps</span><span>turned ' + fmt(turnAbout(flaps.q, 1, 0, 0), 0) + '° from the CAD pose</span>' : '');
+    // The toggles: at the end, as the run reported them; before, the face pointing most up now
+    const atEnd = k === S.length - 1;
+    for (const t of toggleParts) {
+      let reported = atEnd ? (t.end.up || t.end.colour_up) : null;
+      if (reported === '?') reported = null;  // (the run couldn't tell: its field had no face sites)
+      const colour = reported || colourUp(t);
+      if (!colour) continue;
+      let extra = '';
+      if (atEnd) {
+        const changes = t.end.changes !== undefined ? t.end.changes : t.end.flips;
+        if (changes) extra += ', changed ' + changes + (changes === 1 ? ' time' : ' times');
+        if (t.end.seated === false) extra += ', <span class="warn">not seated</span>';
+        if (t.end.touched) extra += ', the robot is touching it';
+      }
+      rows += '<span class="k">Toggle ' + t.wall + '</span><span><i class="chip" style="background:' + hexColour(colour) + '"></i>' + colour + ' on top' + extra + '</span>';
+    }
+    document.getElementById('now').innerHTML = rows;
     events.forEach((ev, i) => eventButtons[i].classList.toggle('past', ev.t <= s[0]));
   }
 

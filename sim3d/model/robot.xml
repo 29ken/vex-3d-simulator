@@ -1,36 +1,185 @@
-<!-- The robot for the 3D simulator, from the Fusion model "Override Season V4" (read 2026-12-21).
-     Inches, kilograms, seconds. The robot's frame: x to its right, y forward (toward the claw), z up from the
-     tiles; (0, 0) is the middle of the four drive wheels, the point RW tracks.
-     ESTIMATE marks a number that isn't measured on the robot or read off the CAD: sim3d/README.md lists them
-     and how to measure each.
+<!-- Written by sim3d/tools/build-robot.py from the V4 CAD mesh (Fusion design "Override Season V4", taken
+     out 2026-12-21: research/mesh/report.md). Do not edit by hand: change the script and run it again.
+     Inches, kilograms, seconds; angles in degrees (sim3d/model/world.xml's compiler has angle="degree").
+     The robot's frame: x to its right, y forward (toward the claw), z up from the tiles; (0, 0) is the middle
+     of the four drive wheels, the point RW tracks. With every joint at 0 the model is the CAD's pose: lift down,
+     claw arms as drawn (shut), flaps flat. Every body with shapes has its frame on the robot's frame in that
+     pose (pos 0), so a body's pose relative to the robot is how far it has moved from the CAD.
+     ESTIMATE marks a number that isn't measured from the CAD or read from a document; the script says where
+     each comes from.
 
-     Only what touches the field is here, as boxes: the frame, the lift tower, the claw. The wheels are four
-     frictionless balls that carry the weight; sim3d/engine3d.cpp works out the wheels' grip and pushes the robot
-     with it (MuJoCo's friction can't roll freely sideways the way an omni wheel's rollers do).
-     Collision bits: see sim3d/model/field.xml; the claw's rollers have their own, 64. -->
+     The wheels are four frictionless balls that carry the weight; sim3d/engine3d.cpp works out the wheels'
+     grip and pushes the robot with it. Everything else that can touch the field or a piece is a convex hull
+     of a CAD part (meshes/robot_*.stl), the claw's flex wheels are cylinders and the flaps boxes.
+     Collision bits: robot parts contype 2 conaffinity 5 (they touch the field's fixed parts 1 and pieces 4,
+     never each other or the tiles); the wheels 32 / 16 (only the tiles).
+     Stops and couplings (the lift's, ratchet's and arms' limits, the string, the equalities) use solref
+     "0.004 1" (ESTIMATE: stiffer than MuJoCo's default 0.02 s so the lift sits within 0.01 in of its stop).
+
+     Masses (from the CAD's mesh volumes and materials, corrected where the CAD's material is wrong):
+       robot       4.971 kg, centre of mass (-0.01, -1.61, 3.42)
+       winch       0.122 kg, centre of mass (0.03, -1.5, 4.47)
+       stage1      0.226 kg, centre of mass (0, 0.36, 10.11)
+       stage2      0.204 kg, centre of mass (0, 1.25, 10.32)
+       carriage    0.331 kg, centre of mass (-0.06, 3.15, 5.75)
+       claw_shaft  0.019 kg, centre of mass (-0.75, 3.55, 3.92)
+       arm_l       0.11 kg, centre of mass (-1.23, 5.84, 3.71)
+       arm_r       0.11 kg, centre of mass (1.23, 5.84, 3.71)
+       roller_l    0.079 kg, centre of mass (-1.17, 7.42, 3.69)
+       roller_r    0.079 kg, centre of mass (1.17, 7.42, 3.69)
+       flaps       0.157 kg, centre of mass (-0.06, -6.35, 12.91)
+       total       6.415 kg (14.1 lb), centre of mass (-0.01, -0.83, 4.27). Not weighed: the robot's real weight is still to measure.
+     Corrected weights:
+       _V5 Motor Simple (11W).a710e810-18c1-4f5 0.155 kg: V5 11 W motor 0.342 lb, VEX knowledge base (CAD: 0.032 kg, 'Generic')
+       _V5 Motor Simple (11W).a710e810-18c1-4f5 0.155 kg: V5 11 W motor 0.342 lb, VEX knowledge base (CAD: 0.032 kg, 'Generic')
+       _V5 Motor Simple (11W).a710e810-18c1-4f5 0.155 kg: V5 11 W motor 0.342 lb, VEX knowledge base (CAD: 0.032 kg, 'Generic')
+       _V5 Motor Simple (11W).a710e810-18c1-4f5 0.155 kg: V5 11 W motor 0.342 lb, VEX knowledge base (CAD: 0.032 kg, 'Generic')
+       V5 Motor Simple (11W):6                  0.155 kg: V5 11 W motor 0.342 lb, VEX knowledge base (CAD: 0.032 kg, 'Generic')
+       V5 Motor Simple (11W):7                  0.155 kg: V5 11 W motor 0.342 lb, VEX knowledge base (CAD: 0.032 kg, 'Generic')
+       V5 Motor Simple (5.5W):1                 0.114 kg: V5 5.5 W motor 0.25 lb, VEX knowledge base (CAD: Steel)
+       V5 Motor Simple (5.5W):1                 0.114 kg: V5 5.5 W motor 0.25 lb, VEX knowledge base (CAD: Steel)
+       V5 Motor Simple (5.5W):2                 0.114 kg: V5 5.5 W motor 0.25 lb, VEX knowledge base (CAD: Steel)
+       V5 Battery Simple:2                      0.35 kg: V5 battery 0.77 lb, VEX knowledge base (CAD: 0.053 kg, 'Generic')
+       V5 Brain Simple:1                        0.285 kg: V5 brain 0.63 lb, VEX product page 276-4810 (CAD: 0.270 kg)
+       Reservoir:1                              0.15 kg: ESTIMATE: a VEX air tank, 0.15 kg (no VEX weight found; CAD: a 1.6 kg stainless solid); its air at 100 psi is about 2 g more (ESTIMATE), left out
+       ratchet motor (not in the CAD): 0.114 kg, a 5.5 W motor (VEX knowledge base), added as a mass
+         only, on its shaft (ESTIMATE: where)
+       flex wheels 0.018 kg each (VEX 217-6353 listing), polycarbonate plates 1.20 g/cm^3, the flaps (rubber)
+       1.2 g/cm^3 ESTIMATE, overmoulded HS gears 1.42 ESTIMATE, omni wheels 1.2 ESTIMATE, 6P sprockets (not the
+       8T) and chain acetal 1.42 (VEX's 6P page) (the CAD: all Steel). Bearing flats and nut retainers keep the
+       CAD's Steel (not checked) -->
 <mujoco model="robot">
   <default>
     <default class="frame">
       <!-- ESTIMATE: metal and polycarbonate on the field's plastic -->
-      <geom type="box" contype="2" conaffinity="21" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom type="mesh" contype="2" conaffinity="5" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
     </default>
-    <default class="rollers">
-      <!-- The claw's rollers are soft and spin: what they do to a piece is sim3d/engine3d.cpp's rule (pulled in
-           and held), so here they only meet the field's fixed parts (collision bit 64, which pieces don't have) -->
-      <geom type="box" contype="64" conaffinity="1" group="2" friction="0.3" solref="0.004 1" rgba=".85 .85 .85 1"/>
+    <default class="roller">
+      <!-- The claw's flex wheels. ESTIMATE: friction 1.0, rubber on plastic -->
+      <geom type="cylinder" contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" rgba=".85 .85 .85 1"/>
+    </default>
+    <default class="flap">
+      <!-- The toggle's flaps and flappers. ESTIMATE: friction 1.0, rubber (notebook p.244) on plastic -->
+      <geom contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" rgba=".3 .3 .3 1"/>
     </default>
     <default class="wheel">
-      <!-- Frictionless (condim 1, and priority so the tiles' friction isn't used) -->
-      <geom type="sphere" size="1.375" contype="32" conaffinity="16" condim="1" priority="1" group="2" rgba=".1 .1 .1 1"/>
+      <!-- Frictionless (condim 1, and priority 3, above the tiles' 2, so the tiles' friction isn't used) -->
+      <geom type="sphere" size="1.375" contype="32" conaffinity="16" condim="1" priority="3" group="2" rgba=".1 .1 .1 1"/>
     </default>
   </default>
+
+  <asset>
+    <mesh name="robot_rail_l" file="robot_rail_l.stl"/>
+    <mesh name="robot_rail_r" file="robot_rail_r.stl"/>
+    <mesh name="robot_rail_inner_r" file="robot_rail_inner_r.stl"/>
+    <mesh name="robot_rail_inner_l" file="robot_rail_inner_l.stl"/>
+    <mesh name="robot_rear_brace" file="robot_rear_brace.stl"/>
+    <mesh name="robot_end_brace_l" file="robot_end_brace_l.stl"/>
+    <mesh name="robot_end_brace_r" file="robot_end_brace_r.stl"/>
+    <mesh name="robot_skid_l" file="robot_skid_l.stl"/>
+    <mesh name="robot_skid_r" file="robot_skid_r.stl"/>
+    <mesh name="robot_ramp_plate" file="robot_ramp_plate.stl"/>
+    <mesh name="robot_ramp_angle_l" file="robot_ramp_angle_l.stl"/>
+    <mesh name="robot_ramp_angle_r" file="robot_ramp_angle_r.stl"/>
+    <mesh name="robot_aligner_r1" file="robot_aligner_r1.stl"/>
+    <mesh name="robot_aligner_r2" file="robot_aligner_r2.stl"/>
+    <mesh name="robot_aligner_l1" file="robot_aligner_l1.stl"/>
+    <mesh name="robot_aligner_l2" file="robot_aligner_l2.stl"/>
+    <mesh name="robot_aligner_l3" file="robot_aligner_l3.stl"/>
+    <mesh name="robot_aligner_l4" file="robot_aligner_l4.stl"/>
+    <mesh name="robot_aligner_r3" file="robot_aligner_r3.stl"/>
+    <mesh name="robot_aligner_r4" file="robot_aligner_r4.stl"/>
+    <mesh name="robot_bracing_standoff_r" file="robot_bracing_standoff_r.stl"/>
+    <mesh name="robot_bracing_standoff_l" file="robot_bracing_standoff_l.stl"/>
+    <mesh name="robot_bracing_channel1" file="robot_bracing_channel1.stl"/>
+    <mesh name="robot_bracing_angle_l1" file="robot_bracing_angle_l1.stl"/>
+    <mesh name="robot_bracing_angle_r1" file="robot_bracing_angle_r1.stl"/>
+    <mesh name="robot_bracing_angle_l2" file="robot_bracing_angle_l2.stl"/>
+    <mesh name="robot_bracing_angle_r2" file="robot_bracing_angle_r2.stl"/>
+    <mesh name="robot_bracing_channel2" file="robot_bracing_channel2.stl"/>
+    <mesh name="robot_bracing_angle_l3" file="robot_bracing_angle_l3.stl"/>
+    <mesh name="robot_bracing_angle_r3" file="robot_bracing_angle_r3.stl"/>
+    <mesh name="robot_bracing_angle_l4" file="robot_bracing_angle_l4.stl"/>
+    <mesh name="robot_bracing_angle_r4" file="robot_bracing_angle_r4.stl"/>
+    <mesh name="robot_brain_plate" file="robot_brain_plate.stl"/>
+    <mesh name="robot_brain" file="robot_brain.stl"/>
+    <mesh name="robot_radio_l" file="robot_radio_l.stl"/>
+    <mesh name="robot_reservoir" file="robot_reservoir.stl"/>
+    <mesh name="robot_distance" file="robot_distance.stl"/>
+    <mesh name="robot_distance_l1" file="robot_distance_l1.stl"/>
+    <mesh name="robot_distance_r" file="robot_distance_r.stl"/>
+    <mesh name="robot_distance_l2" file="robot_distance_l2.stl"/>
+    <mesh name="robot_stage1_channel_l" file="robot_stage1_channel_l.stl"/>
+    <mesh name="robot_stage1_channel_r" file="robot_stage1_channel_r.stl"/>
+    <mesh name="robot_stage2_channel_l" file="robot_stage2_channel_l.stl"/>
+    <mesh name="robot_stage2_channel_r" file="robot_stage2_channel_r.stl"/>
+    <mesh name="robot_carriage_channel_l" file="robot_carriage_channel_l.stl"/>
+    <mesh name="robot_carriage_channel_r" file="robot_carriage_channel_r.stl"/>
+    <mesh name="robot_stage1_standoff1" file="robot_stage1_standoff1.stl"/>
+    <mesh name="robot_carriage_standoff" file="robot_carriage_standoff.stl"/>
+    <mesh name="robot_stage1_standoff2" file="robot_stage1_standoff2.stl"/>
+    <mesh name="robot_tower_channel_l" file="robot_tower_channel_l.stl"/>
+    <mesh name="robot_tower_channel_r" file="robot_tower_channel_r.stl"/>
+    <mesh name="robot_tower_standoff1" file="robot_tower_standoff1.stl"/>
+    <mesh name="robot_stage2_standoff1" file="robot_stage2_standoff1.stl"/>
+    <mesh name="robot_stage2_standoff2" file="robot_stage2_standoff2.stl"/>
+    <mesh name="robot_tower_standoff2" file="robot_tower_standoff2.stl"/>
+    <mesh name="robot_winch_motor_l" file="robot_winch_motor_l.stl"/>
+    <mesh name="robot_winch_motor_r" file="robot_winch_motor_r.stl"/>
+    <mesh name="robot_winch_side_l" file="robot_winch_side_l.stl"/>
+    <mesh name="robot_winch_side_r" file="robot_winch_side_r.stl"/>
+    <mesh name="robot_ratchet_guard_l1" file="robot_ratchet_guard_l1.stl"/>
+    <mesh name="robot_ratchet_guard_l2" file="robot_ratchet_guard_l2.stl"/>
+    <mesh name="robot_ratchet_guard_r" file="robot_ratchet_guard_r.stl"/>
+    <mesh name="robot_toggle_support_l" file="robot_toggle_support_l.stl"/>
+    <mesh name="robot_toggle_support_r" file="robot_toggle_support_r.stl"/>
+    <mesh name="robot_toggle_support" file="robot_toggle_support.stl"/>
+    <mesh name="robot_defense_angle_l1" file="robot_defense_angle_l1.stl"/>
+    <mesh name="robot_defense_angle_r1" file="robot_defense_angle_r1.stl"/>
+    <mesh name="robot_defense_angle_r2" file="robot_defense_angle_r2.stl"/>
+    <mesh name="robot_defense_channel" file="robot_defense_channel.stl"/>
+    <mesh name="robot_defense_angle_l2" file="robot_defense_angle_l2.stl"/>
+    <mesh name="robot_defense_cylinder_r" file="robot_defense_cylinder_r.stl"/>
+    <mesh name="robot_defense_rod_r" file="robot_defense_rod_r.stl"/>
+    <mesh name="robot_carriage_claw_mount_angle" file="robot_carriage_claw_mount_angle.stl"/>
+    <mesh name="robot_carriage_claw_mount_channel" file="robot_carriage_claw_mount_channel.stl"/>
+    <mesh name="robot_backstop" file="robot_backstop.stl"/>
+    <mesh name="robot_carriage_claw_motor_l" file="robot_carriage_claw_motor_l.stl"/>
+    <mesh name="robot_arm_r_gusset1" file="robot_arm_r_gusset1.stl"/>
+    <mesh name="robot_arm_r_angle1" file="robot_arm_r_angle1.stl"/>
+    <mesh name="robot_arm_r_angle2" file="robot_arm_r_angle2.stl"/>
+    <mesh name="robot_arm_r_gusset2" file="robot_arm_r_gusset2.stl"/>
+    <mesh name="robot_arm_r_standoff1" file="robot_arm_r_standoff1.stl"/>
+    <mesh name="robot_arm_r_bearing1" file="robot_arm_r_bearing1.stl"/>
+    <mesh name="robot_arm_r_standoff2" file="robot_arm_r_standoff2.stl"/>
+    <mesh name="robot_arm_r_bearing2" file="robot_arm_r_bearing2.stl"/>
+    <mesh name="robot_arm_l_standoff1" file="robot_arm_l_standoff1.stl"/>
+    <mesh name="robot_arm_l_bearing1" file="robot_arm_l_bearing1.stl"/>
+    <mesh name="robot_arm_l_bearing2" file="robot_arm_l_bearing2.stl"/>
+    <mesh name="robot_arm_l_standoff2" file="robot_arm_l_standoff2.stl"/>
+    <mesh name="robot_arm_l_gusset1" file="robot_arm_l_gusset1.stl"/>
+    <mesh name="robot_arm_l_gusset2" file="robot_arm_l_gusset2.stl"/>
+    <mesh name="robot_arm_l_angle1" file="robot_arm_l_angle1.stl"/>
+    <mesh name="robot_arm_l_angle2" file="robot_arm_l_angle2.stl"/>
+    <mesh name="robot_flaps_flapper_angle_l" file="robot_flaps_flapper_angle_l.stl"/>
+    <mesh name="robot_flaps_flapper_angle_r" file="robot_flaps_flapper_angle_r.stl"/>
+    <mesh name="robot_flaps_flapper_bar_l1" file="robot_flaps_flapper_bar_l1.stl"/>
+    <mesh name="robot_flaps_flapper_bar_l2" file="robot_flaps_flapper_bar_l2.stl"/>
+    <mesh name="robot_flaps_flapper_bar_r1" file="robot_flaps_flapper_bar_r1.stl"/>
+    <mesh name="robot_flaps_flapper_bar_r2" file="robot_flaps_flapper_bar_r2.stl"/>
+    <mesh name="robot_flaps_hub_l" file="robot_flaps_hub_l.stl"/>
+    <mesh name="robot_flaps_hub_r" file="robot_flaps_hub_r.stl"/>
+  </asset>
 
   <worldbody>
     <body name="robot" sleep="never">
       <freejoint name="robot"/>
-      <!-- ESTIMATE: 15 lb in all (this body 6.2 kg, the lift's carriage 0.6 kg). Weigh it: TODO.md, section 2.
-           Centre of mass 3.5 in up; turning inertia of a 12 x 15 in box. -->
-      <inertial pos="0 -0.5 3.5" mass="6.2" diaginertia="135 95 190"/>
+      <!-- The chassis: drive, frame, the lift's fixed tower (stage 0), winch motors, the ratchet's fixed parts,
+           toggle supports, electronics, ramp, aligners, end braces, bracing, the toggle defense (folded, fixed).
+           Also the drive wheels', ratchet carrier's and axle's masses where they are (the carrier's and axle's
+           turning inertia is on the winch and axle joints; the wheels' is in the engine) and the ratchet motor.
+           4.971 kg, centre of mass (-0.01, -1.61, 3.42) -->
+      <inertial pos="-0.0109 -1.6089 3.4166" mass="4.97094" fullinertia="107.01 119.24 106.04 0.7159 1.3544 14.525"/>
 
       <!-- Wheels: 2.75 in omni wheels, the drivetrain's track 9.96 in (rw-config.cpp), 4.25 in ahead of and
            behind the centre (CAD: 2.95 to 5.55 in) -->
@@ -39,37 +188,292 @@
       <geom name="wheel_rf" class="wheel" pos="4.98 4.25 1.375"/>
       <geom name="wheel_rb" class="wheel" pos="4.98 -4.25 1.375"/>
 
-      <!-- The drive's sides: outer rails 6.05 to 6.14 out, front braces from 3.40 out, 7.14 ahead
-           (ROBOT_FRONT) and 7.64 behind (ROBOT_BACK); 0.30 to 2.00 in up -->
-      <geom name="side_left" class="frame" pos="-4.77 -0.25 1.15" size="1.37 7.39 0.85"/>
-      <geom name="side_right" class="frame" pos="4.77 -0.25 1.15" size="1.37 7.39 0.85"/>
-      <!-- The back: brace and ramp plate, 5.24 to 7.64 behind -->
-      <geom name="back" class="frame" pos="0 -6.44 1.15" size="3.40 1.20 0.85"/>
-      <!-- The back of the U a goal seats in: a goal's base stops 3.01 in ahead of the centre (seated goal
-           5.82 to 6.23 ahead, GOAL_FROM_CENTRE_WHEN_SEATED). ESTIMATE: its height, 0.30 to 0.50 in up
-           (the CAD's goal aligner plate is 0.38 to 0.44) -->
-      <geom name="goal_stop" class="frame" pos="0 2.755 0.40" size="3.40 0.255 0.10"/>
-      <!-- The lift's tower: C-channels 2.45 to 3.05 out, 1.00 behind to 2.62 ahead, 1.95 to 17.95 up -->
-      <geom name="tower_left" class="frame" pos="-2.75 0.81 9.95" size="0.30 1.81 8.0"/>
-      <geom name="tower_right" class="frame" pos="2.75 0.81 9.95" size="0.30 1.81 8.0"/>
+      <!-- The frame, tower, motors and other fixed parts that stick out (convex hulls of the CAD parts) -->
+      <geom name="rail_l" class="frame" type="mesh" mesh="robot_rail_l"/>
+      <geom name="rail_r" class="frame" type="mesh" mesh="robot_rail_r"/>
+      <geom name="rail_inner_r" class="frame" type="mesh" mesh="robot_rail_inner_r"/>
+      <geom name="rail_inner_l" class="frame" type="mesh" mesh="robot_rail_inner_l"/>
+      <geom name="rear_brace" class="frame" type="mesh" mesh="robot_rear_brace"/>
+      <geom name="end_brace_l" class="frame" type="mesh" mesh="robot_end_brace_l"/>
+      <geom name="end_brace_r" class="frame" type="mesh" mesh="robot_end_brace_r"/>
+      <geom name="skid_l" class="frame" type="mesh" mesh="robot_skid_l"/>
+      <geom name="skid_r" class="frame" type="mesh" mesh="robot_skid_r"/>
+      <geom name="ramp_plate" class="frame" type="mesh" mesh="robot_ramp_plate"/>
+      <geom name="ramp_angle_l" class="frame" type="mesh" mesh="robot_ramp_angle_l"/>
+      <geom name="ramp_angle_r" class="frame" type="mesh" mesh="robot_ramp_angle_r"/>
+      <geom name="aligner_r1" class="frame" type="mesh" mesh="robot_aligner_r1"/>
+      <geom name="aligner_r2" class="frame" type="mesh" mesh="robot_aligner_r2"/>
+      <geom name="aligner_l1" class="frame" type="mesh" mesh="robot_aligner_l1"/>
+      <geom name="aligner_l2" class="frame" type="mesh" mesh="robot_aligner_l2"/>
+      <geom name="aligner_l3" class="frame" type="mesh" mesh="robot_aligner_l3"/>
+      <geom name="aligner_l4" class="frame" type="mesh" mesh="robot_aligner_l4"/>
+      <geom name="aligner_r3" class="frame" type="mesh" mesh="robot_aligner_r3"/>
+      <geom name="aligner_r4" class="frame" type="mesh" mesh="robot_aligner_r4"/>
+      <geom name="bracing_standoff_r" class="frame" type="mesh" mesh="robot_bracing_standoff_r"/>
+      <geom name="bracing_standoff_l" class="frame" type="mesh" mesh="robot_bracing_standoff_l"/>
+      <geom name="bracing_channel1" class="frame" type="mesh" mesh="robot_bracing_channel1"/>
+      <geom name="bracing_angle_l1" class="frame" type="mesh" mesh="robot_bracing_angle_l1"/>
+      <geom name="bracing_angle_r1" class="frame" type="mesh" mesh="robot_bracing_angle_r1"/>
+      <geom name="bracing_angle_l2" class="frame" type="mesh" mesh="robot_bracing_angle_l2"/>
+      <geom name="bracing_angle_r2" class="frame" type="mesh" mesh="robot_bracing_angle_r2"/>
+      <geom name="bracing_channel2" class="frame" type="mesh" mesh="robot_bracing_channel2"/>
+      <geom name="bracing_angle_l3" class="frame" type="mesh" mesh="robot_bracing_angle_l3"/>
+      <geom name="bracing_angle_r3" class="frame" type="mesh" mesh="robot_bracing_angle_r3"/>
+      <geom name="bracing_angle_l4" class="frame" type="mesh" mesh="robot_bracing_angle_l4"/>
+      <geom name="bracing_angle_r4" class="frame" type="mesh" mesh="robot_bracing_angle_r4"/>
+      <geom name="brain_plate" class="frame" type="mesh" mesh="robot_brain_plate"/>
+      <geom name="brain" class="frame" type="mesh" mesh="robot_brain"/>
+      <geom name="radio_l" class="frame" type="mesh" mesh="robot_radio_l"/>
+      <geom name="reservoir" class="frame" type="mesh" mesh="robot_reservoir"/>
+      <geom name="distance" class="frame" type="mesh" mesh="robot_distance"/>
+      <geom name="distance_l1" class="frame" type="mesh" mesh="robot_distance_l1"/>
+      <geom name="distance_r" class="frame" type="mesh" mesh="robot_distance_r"/>
+      <geom name="distance_l2" class="frame" type="mesh" mesh="robot_distance_l2"/>
+      <geom name="tower_channel_l" class="frame" type="mesh" mesh="robot_tower_channel_l"/>
+      <geom name="tower_channel_r" class="frame" type="mesh" mesh="robot_tower_channel_r"/>
+      <geom name="tower_standoff1" class="frame" type="mesh" mesh="robot_tower_standoff1"/>
+      <geom name="tower_standoff2" class="frame" type="mesh" mesh="robot_tower_standoff2"/>
+      <geom name="winch_motor_l" class="frame" type="mesh" mesh="robot_winch_motor_l"/>
+      <geom name="winch_motor_r" class="frame" type="mesh" mesh="robot_winch_motor_r"/>
+      <geom name="winch_side_l" class="frame" type="mesh" mesh="robot_winch_side_l"/>
+      <geom name="winch_side_r" class="frame" type="mesh" mesh="robot_winch_side_r"/>
+      <geom name="ratchet_guard_l1" class="frame" type="mesh" mesh="robot_ratchet_guard_l1"/>
+      <geom name="ratchet_guard_l2" class="frame" type="mesh" mesh="robot_ratchet_guard_l2"/>
+      <geom name="ratchet_guard_r" class="frame" type="mesh" mesh="robot_ratchet_guard_r"/>
+      <geom name="toggle_support_l" class="frame" type="mesh" mesh="robot_toggle_support_l"/>
+      <geom name="toggle_support_r" class="frame" type="mesh" mesh="robot_toggle_support_r"/>
+      <geom name="toggle_support" class="frame" type="mesh" mesh="robot_toggle_support"/>
+      <geom name="defense_angle_l1" class="frame" type="mesh" mesh="robot_defense_angle_l1"/>
+      <geom name="defense_angle_r1" class="frame" type="mesh" mesh="robot_defense_angle_r1"/>
+      <geom name="defense_angle_r2" class="frame" type="mesh" mesh="robot_defense_angle_r2"/>
+      <geom name="defense_channel" class="frame" type="mesh" mesh="robot_defense_channel"/>
+      <geom name="defense_angle_l2" class="frame" type="mesh" mesh="robot_defense_angle_l2"/>
+      <geom name="defense_cylinder_r" class="frame" type="mesh" mesh="robot_defense_cylinder_r"/>
+      <geom name="defense_rod_r" class="frame" type="mesh" mesh="robot_defense_rod_r"/>
 
-      <!-- The lift's carriage and the roller claw on it. "lift" slides it straight up: it is how high the claw
-           is above where it sits with the lift down. sim3d/engine3d.cpp turns the lift motors' degrees into
-           inches (ESTIMATE, SIM3D_LIFT_IN_PER_DEG) and drives it. -->
-      <body name="carriage">
-        <joint name="lift" type="slide" axis="0 0 1" range="0 30" damping="2" armature="0.2"/>
-        <!-- ESTIMATE: 0.6 kg -->
-        <inertial pos="0 5 3" mass="0.6" diaginertia="5 3 4"/>
-        <!-- The backstop a piece is pulled against: 4.59 to 4.65 ahead, 0.6 to 8.25 up (CAD).
-             ESTIMATE: 2 in each side of the middle -->
-        <geom name="backstop" class="frame" pos="0 4.60 4.425" size="2.0 0.05 3.825"/>
-        <!-- The claw's rollers, as the solid edge they present to the side. V4 CAD: two pairs of 2.5 in rollers
-             on upright shafts 1.15 in either side of the middle and 7.42 in ahead, at 1.19 to 1.69 and 3.51 to
-             4.01 in up; so they reach 2.40 in out and 6.17 to 8.67 in ahead. ESTIMATE: what joins them (shown
-             here as solid from 2.0 in out, 1.19 to 4.01 in up); the V4 claw is still a draft. -->
-        <geom name="arm_left" class="rollers" pos="-2.20 7.42 2.60" size="0.20 1.25 1.41"/>
-        <geom name="arm_right" class="rollers" pos="2.20 7.42 2.60" size="0.20 1.25 1.41"/>
+      <!-- The winch: its shaft, four 24T sprockets, the 48T that meshes the ratchet's carrier, spacers and
+           collar (CAD). 0.122 kg. Armature: the two 11 W motors' rotors (ESTIMATE 0.0031 kg in^2 each, x 18^2 through
+           the green cartridge = 2.009) and the ratchet carrier (48T and 36T on bronze inserts, standoffs, pawls; CAD
+           0.098 kg, 0.0283 kg in^2 about the axle), which turns 1 : 1 with the winch (48T : 48T).
+           Friction 62: the two unpowered motors' gearboxes (ESTIMATE 31 kg in^2/s^2 each, 0.02 N m) -->
+      <body name="winch" pos="0 -1.5 4.488">
+        <joint name="winch" type="hinge" axis="1 0 0" damping="0.05" frictionloss="62" armature="2.0371"/>
+        <inertial pos="0.0304 -0.0014 -0.0134" mass="0.12236" fullinertia="0.029165 0.3668 0.36675 6.6755e-05 2.5705e-05 -5.2243e-06"/>
+      </body>
+
+      <!-- The ratchet's axle on its own axis (no shapes: physics only; its parts are drawn by the engine's
+           "axle" channel). Its joint "axle" is its turn on the robot; the pawls on the carrier (which turns
+           1 : 1 with the winch) are the tendon "pawl" (axle - winch), whose upper limit the engine moves a
+           tooth at a time. Its turning inertia: the axle, HS 12T, two 8T and its LS 36T, with the motor
+           shaft's set (CAD, 0.0059 kg in^2); sideways about half that (ESTIMATE: as a disc; it doesn't
+           matter, the axle can only turn). Their mass is in the robot body, where they are; the 1 g here only
+           lets MuJoCo accept the body. Armature: the ratchet motor's rotor (ESTIMATE 0.0016 x 18^2); friction
+           15.5: its unpowered gearbox (ESTIMATE) -->
+      <body name="ratchet_axle" pos="0 -2.034 6.414">
+        <joint name="axle" type="hinge" axis="1 0 0" frictionloss="15.5" armature="0.5022"/>
+        <inertial pos="0 0 0" mass="0.001" diaginertia="0.0058805 0.0029991 0.0029991"/>
+      </body>
+
+      <!-- The cascade lift. Each stage slides straight up on the one below; the equalities below make all
+           three slide the same (a cascade: the claw rises 3 x lift1). ESTIMATE: each slides 0 to 10 in (nothing
+           in the CAD stops a stage; the carriage's 5 in on stage 2's 15 in allow 10), friction 20 kg in/s^2 (about
+           0.5 N, string and channels) and damping 0.5 kg/s on each -->
+      <!-- Stage 1: two 15 in channels and two 4 in standoffs (CAD). 0.226 kg, centre of mass (0, 0.36, 10.11) -->
+      <body name="stage1">
+        <joint name="lift1" type="slide" axis="0 0 1" range="0 10" solreflimit="0.004 1" frictionloss="20" damping="0.5"/>
+        <inertial pos="0.0003 0.3575 10.1115" mass="0.22586" fullinertia="6.3047 7.6228 1.3632 -4.5515e-05 -2.2312e-05 -0.026703"/>
+        <geom name="stage1_channel_l" class="frame" type="mesh" mesh="robot_stage1_channel_l"/>
+        <geom name="stage1_channel_r" class="frame" type="mesh" mesh="robot_stage1_channel_r"/>
+        <geom name="stage1_standoff1" class="frame" type="mesh" mesh="robot_stage1_standoff1"/>
+        <geom name="stage1_standoff2" class="frame" type="mesh" mesh="robot_stage1_standoff2"/>
+        <!-- Stage 2: two 15 in channels and two 6 in standoffs (CAD). 0.204 kg, centre of mass (0, 1.25, 10.32) -->
+        <body name="stage2">
+          <joint name="lift2" type="slide" axis="0 0 1" range="0 10" solreflimit="0.004 1" frictionloss="20" damping="0.5"/>
+          <inertial pos="0.0003 1.248 10.32" mass="0.20387" fullinertia="5.2193 6.7504 1.5742 3.8502e-05 8.0876e-06 4.0065e-07"/>
+          <geom name="stage2_channel_l" class="frame" type="mesh" mesh="robot_stage2_channel_l"/>
+          <geom name="stage2_channel_r" class="frame" type="mesh" mesh="robot_stage2_channel_r"/>
+          <geom name="stage2_standoff1" class="frame" type="mesh" mesh="robot_stage2_standoff1"/>
+          <geom name="stage2_standoff2" class="frame" type="mesh" mesh="robot_stage2_standoff2"/>
+          <!-- The carriage: two 5 in channels, the claw mount, the backstop plate, the claw motor and the 18
+               spacers that join them (CAD). 0.331 kg, centre of mass (-0.06, 3.15, 5.75) -->
+          <body name="carriage">
+            <joint name="lift3" type="slide" axis="0 0 1" range="0 10" solreflimit="0.004 1" frictionloss="20" damping="0.5"/>
+            <inertial pos="-0.0627 3.1453 5.7517" mass="0.33138" fullinertia="1.0637 1.8099 1.1587 0.0082455 0.084542 0.019481"/>
+            <geom name="carriage_channel_l" class="frame" type="mesh" mesh="robot_carriage_channel_l"/>
+            <geom name="carriage_channel_r" class="frame" type="mesh" mesh="robot_carriage_channel_r"/>
+            <geom name="carriage_standoff" class="frame" type="mesh" mesh="robot_carriage_standoff"/>
+            <geom name="carriage_claw_mount_angle" class="frame" type="mesh" mesh="robot_carriage_claw_mount_angle"/>
+            <geom name="carriage_claw_mount_channel" class="frame" type="mesh" mesh="robot_carriage_claw_mount_channel"/>
+            <geom name="backstop" class="frame" type="mesh" mesh="robot_backstop"/>
+            <geom name="carriage_claw_motor_l" class="frame" type="mesh" mesh="robot_carriage_claw_motor_l"/>
+
+            <!-- The claw. One 5.5 W motor turns the robot-left pivot shaft; the two pivots' 36T gears mesh, so
+                 the right one turns the other way; on each arm a 24T -> 12T chain turns the roller 2 x the
+                 pivot shaft relative to the arm. Each arm hangs on its pivot shaft: its joint slip_l / slip_r is
+                 how far it has turned on the shaft, and the shaft's friction in the arm's bearings (CLAW_DRAG)
+                 drags the arm round with it. So pulling in (claw_shaft +) swings open arms shut, then the arms
+                 stop and the shaft slips in them, spinning the rollers inward (roller = 2 x slip); with the
+                 rollers held by their one-way ratchets (the engine moves their lower limits) claw_shaft - swings
+                 the arms open. Each arm's opening (+ = open, 0 = the CAD's pose) is the tendon arm_l / arm_r.
+                 Built this way every coupling joins two joints, which MuJoCo can put to sleep with the field. -->
+            <!-- The robot-left pivot shaft (virtual: no shapes) with its 36T, 24T and spacers (CAD). Armature:
+                 the 5.5 W motor's rotor (ESTIMATE 0.0016 x 18^2); friction 15.5: its gearbox (ESTIMATE) -->
+            <body name="claw_shaft">
+              <joint name="claw_shaft" type="hinge" pos="-0.76 3.544 4" axis="0 0 -1" damping="0.05" frictionloss="15.5" armature="0.5022"/>
+              <inertial pos="-0.7545 3.546 3.9214" mass="0.01902" fullinertia="0.024948 0.024948 0.00224 -9.5141e-08 1.978e-05 2.8935e-05"/>
+              <!-- The robot-left arm (CAD "Claw right arm": the CAD's names are mirrored): two 7-hole angles, two 30 deg
+                   gussets, bearing flats, standoffs. slip_l: its turn on the pivot shaft; friction 155 (CLAW_DRAG,
+                   ESTIMATE). 0.11 kg, centre of mass (-1.23, 5.84, 3.71) -->
+              <body name="arm_l">
+                <joint name="slip_l" type="hinge" pos="-0.76 3.544 4" axis="0 0 1" frictionloss="155"/>
+                <inertial pos="-1.2268 5.8408 3.715" mass="0.11041" fullinertia="0.32719 0.18805 0.15071 0.018432 0.0001733 0.00014311"/>
+                <geom name="arm_l_standoff1" class="frame" type="mesh" mesh="robot_arm_l_standoff1"/>
+                <geom name="arm_l_bearing1" class="frame" type="mesh" mesh="robot_arm_l_bearing1"/>
+                <geom name="arm_l_bearing2" class="frame" type="mesh" mesh="robot_arm_l_bearing2"/>
+                <geom name="arm_l_standoff2" class="frame" type="mesh" mesh="robot_arm_l_standoff2"/>
+                <geom name="arm_l_gusset1" class="frame" type="mesh" mesh="robot_arm_l_gusset1"/>
+                <geom name="arm_l_gusset2" class="frame" type="mesh" mesh="robot_arm_l_gusset2"/>
+                <geom name="arm_l_angle1" class="frame" type="mesh" mesh="robot_arm_l_angle1"/>
+                <geom name="arm_l_angle2" class="frame" type="mesh" mesh="robot_arm_l_angle2"/>
+                <!-- Its roller: shaft, two 2 in Flex Wheels 30A and a half-cut one, 12T sprocket, LS 12T, adapters
+                     (CAD). + spins it inward (pulls a piece back toward the backstop). The engine moves the
+                     lower limit (its one-way ratchet). ESTIMATE: friction 31 kg in^2/s^2. 0.079 kg, centre of mass (-1.17, 7.42, 3.69) -->
+                <body name="roller_l">
+                  <joint name="roller_l" type="hinge" pos="-1.168 7.421 4" axis="0 0 -1" limited="true" range="-1e6 1e6" frictionloss="31" damping="0.002"/>
+                  <inertial pos="-1.1678 7.4207 3.6851" mass="0.07853" fullinertia="0.32356 0.32356 0.025966 1.4754e-07 -4.8968e-06 8.6491e-06"/>
+                  <geom name="roller_l_low" class="roller" pos="-1.168 7.421 1.439" size="1.0 0.25"/>
+                  <geom name="roller_l_mid" class="roller" pos="-1.168 7.421 3.758" size="1.0 0.25"/>
+                  <geom name="roller_l_top" class="roller" pos="-1.168 7.421 6.863" size="1.0 0.125"/>
+                </body>
+              </body>
+            </body>
+            <!-- The robot-right pivot shaft (virtual), turning the other way through the 36T mesh (the
+                 equality claw_gears). Its turning inertia (CAD, 0.0022 kg in^2); its mass is in the carriage -->
+            <body name="claw_shaft_r">
+              <joint name="claw_shaft_r" type="hinge" pos="0.75 3.545 4" axis="0 0 1" damping="0.05"/>
+              <inertial pos="0.75 3.545 4" mass="0.001" diaginertia="0.0011422 0.0011422 0.0022396"/>
+              <!-- The robot-right arm (CAD "Claw left arm": the CAD's names are mirrored): two 7-hole angles, two 30 deg
+                   gussets, bearing flats, standoffs. slip_r: its turn on the pivot shaft; friction 155 (CLAW_DRAG,
+                   ESTIMATE). 0.11 kg, centre of mass (1.23, 5.84, 3.71) -->
+              <body name="arm_r">
+                <joint name="slip_r" type="hinge" pos="0.75 3.545 4" axis="0 0 -1" frictionloss="155"/>
+                <inertial pos="1.2268 5.8408 3.7149" mass="0.11041" fullinertia="0.32718 0.18804 0.15071 -0.018431 -0.00014911 0.00024157"/>
+                <geom name="arm_r_gusset1" class="frame" type="mesh" mesh="robot_arm_r_gusset1"/>
+                <geom name="arm_r_angle1" class="frame" type="mesh" mesh="robot_arm_r_angle1"/>
+                <geom name="arm_r_angle2" class="frame" type="mesh" mesh="robot_arm_r_angle2"/>
+                <geom name="arm_r_gusset2" class="frame" type="mesh" mesh="robot_arm_r_gusset2"/>
+                <geom name="arm_r_standoff1" class="frame" type="mesh" mesh="robot_arm_r_standoff1"/>
+                <geom name="arm_r_bearing1" class="frame" type="mesh" mesh="robot_arm_r_bearing1"/>
+                <geom name="arm_r_standoff2" class="frame" type="mesh" mesh="robot_arm_r_standoff2"/>
+                <geom name="arm_r_bearing2" class="frame" type="mesh" mesh="robot_arm_r_bearing2"/>
+                <!-- Its roller: shaft, two 2 in Flex Wheels 30A and a half-cut one, 12T sprocket, LS 12T, adapters
+                     (CAD). + spins it inward (pulls a piece back toward the backstop). The engine moves the
+                     lower limit (its one-way ratchet). ESTIMATE: friction 31 kg in^2/s^2. 0.079 kg, centre of mass (1.17, 7.42, 3.69) -->
+                <body name="roller_r">
+                  <joint name="roller_r" type="hinge" pos="1.168 7.421 4" axis="0 0 1" limited="true" range="-1e6 1e6" frictionloss="31" damping="0.002"/>
+                  <inertial pos="1.1678 7.4207 3.6851" mass="0.07853" fullinertia="0.32356 0.32356 0.025966 -1.477e-07 4.8456e-06 8.6267e-06"/>
+                  <geom name="roller_r_low" class="roller" pos="1.168 7.421 1.439" size="1.0 0.25"/>
+                  <geom name="roller_r_mid" class="roller" pos="1.168 7.421 3.758" size="1.0 0.25"/>
+                  <geom name="roller_r_top" class="roller" pos="1.168 7.421 6.863" size="1.0 0.125"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+
+      <!-- The toggle: its 9.80 in shaft and both flappers (hub, angle, two flat bars, three flaps each) (CAD).
+           The chain 8T -> 16T turns it at half the ratchet axle's speed. Flaps: boxes from the CAD, rubber;
+           ESTIMATE friction 15.5 kg in^2/s^2 on the shaft. 0.157 kg, centre of mass (-0.06, -6.35, 12.91) -->
+      <body name="flaps">
+        <joint name="flaps" type="hinge" pos="0 -6.296 13.016" axis="1 0 0" frictionloss="15.5" damping="0.05"/>
+        <inertial pos="-0.0636 -6.3481 12.9085" mass="0.15695" fullinertia="0.054362 3.1761 3.2088 0.00054796 0.0010737 -0.0019859"/>
+        <geom name="flaps_flapper_angle_l" class="frame" type="mesh" mesh="robot_flaps_flapper_angle_l"/>
+        <geom name="flaps_flapper_angle_r" class="frame" type="mesh" mesh="robot_flaps_flapper_angle_r"/>
+        <geom name="flaps_flapper_bar_l1" class="frame" type="mesh" mesh="robot_flaps_flapper_bar_l1"/>
+        <geom name="flaps_flapper_bar_l2" class="frame" type="mesh" mesh="robot_flaps_flapper_bar_l2"/>
+        <geom name="flaps_flapper_bar_r1" class="frame" type="mesh" mesh="robot_flaps_flapper_bar_r1"/>
+        <geom name="flaps_flapper_bar_r2" class="frame" type="mesh" mesh="robot_flaps_flapper_bar_r2"/>
+        <geom name="flaps_hub_l" class="frame" type="mesh" mesh="robot_flaps_hub_l"/>
+        <geom name="flaps_hub_r" class="frame" type="mesh" mesh="robot_flaps_hub_r"/>
+        <!-- The six rubber flaps. Each one's bolted end is on the flapper; its free end (past the angle and flat
+             bars) bends on a sprung hinge where it leaves the metal. ESTIMATE: stiffness 77.5 kg in^2/s^2
+             per radian (0.05 N m/rad), damping 0.1, folding up to 150 deg either way. The
+             engine replaces the stiffness from SIM3D_FLAP_STIFF -->
+        <geom name="flap_l1_root" class="flap" type="box" pos="-5.1939 -5.2455 12.601" size="0.3178 0.2505 0.0394"/>
+        <body name="flap_l1">
+          <joint name="flap_l1" type="hinge" pos="-5.1939 -4.995 12.601" axis="1 0 0" stiffness="77.5" damping="0.1" armature="0.002" limited="true" range="-150 150"/>
+          <inertial pos="-5.1939 -4.4975 12.601" mass="0.00095" fullinertia="7.8827e-05 3.2467e-05 0.00011031 0 0 0"/>
+          <geom name="flap_l1" class="flap" type="box" pos="-5.1939 -4.4975 12.601" size="0.3178 0.4975 0.0394"/>
+        </body>
+        <geom name="flap_l2_root" class="flap" type="box" pos="-5.1941 -7.3383 12.641" size="0.3178 0.2423 0.0394"/>
+        <body name="flap_l2">
+          <joint name="flap_l2" type="hinge" pos="-5.1941 -7.5806 12.641" axis="1 0 0" stiffness="77.5" damping="0.1" armature="0.002" limited="true" range="-150 150"/>
+          <inertial pos="-5.1941 -8.0863 12.641" mass="0.00097" fullinertia="8.2773e-05 3.3002e-05 0.00011478 0 0 0"/>
+          <geom name="flap_l2" class="flap" type="box" pos="-5.1941 -8.0863 12.641" size="0.3178 0.5057 0.0394"/>
+        </body>
+        <geom name="flap_l3_root" class="flap" type="box" pos="-6.2126 -7.0458 12.601" size="0.2506 0.3178 0.0394"/>
+        <body name="flap_l3">
+          <joint name="flap_l3" type="hinge" pos="-6.4631 -7.0458 12.601" axis="0 1 0" stiffness="77.5" damping="0.1" armature="0.002" limited="true" range="-150 150"/>
+          <inertial pos="-6.9605 -7.0458 12.601" mass="0.00095" fullinertia="3.2464e-05 7.8803e-05 0.00011028 0 0 0"/>
+          <geom name="flap_l3" class="flap" type="box" pos="-6.9605 -7.0458 12.601" size="0.4975 0.3178 0.0394"/>
+        </body>
+        <geom name="flap_r1_root" class="flap" type="box" pos="5.1939 -5.2455 12.601" size="0.3178 0.2505 0.0394"/>
+        <body name="flap_r1">
+          <joint name="flap_r1" type="hinge" pos="5.1939 -4.995 12.601" axis="1 0 0" stiffness="77.5" damping="0.1" armature="0.002" limited="true" range="-150 150"/>
+          <inertial pos="5.1939 -4.4975 12.601" mass="0.00095" fullinertia="7.8827e-05 3.2467e-05 0.00011031 0 0 0"/>
+          <geom name="flap_r1" class="flap" type="box" pos="5.1939 -4.4975 12.601" size="0.3178 0.4975 0.0394"/>
+        </body>
+        <geom name="flap_r2_root" class="flap" type="box" pos="5.1941 -7.3383 12.641" size="0.3178 0.2423 0.0394"/>
+        <body name="flap_r2">
+          <joint name="flap_r2" type="hinge" pos="5.1941 -7.5806 12.641" axis="1 0 0" stiffness="77.5" damping="0.1" armature="0.002" limited="true" range="-150 150"/>
+          <inertial pos="5.1941 -8.0863 12.641" mass="0.00097" fullinertia="8.2773e-05 3.3002e-05 0.00011478 0 0 0"/>
+          <geom name="flap_r2" class="flap" type="box" pos="5.1941 -8.0863 12.641" size="0.3178 0.5057 0.0394"/>
+        </body>
+        <geom name="flap_r3_root" class="flap" type="box" pos="6.2126 -7.0461 12.601" size="0.2506 0.3178 0.0394"/>
+        <body name="flap_r3">
+          <joint name="flap_r3" type="hinge" pos="6.4631 -7.0461 12.601" axis="0 1 0" stiffness="77.5" damping="0.1" armature="0.002" limited="true" range="-150 150"/>
+          <inertial pos="6.9605 -7.0461 12.601" mass="0.00095" fullinertia="3.2464e-05 7.8803e-05 0.00011028 0 0 0"/>
+          <geom name="flap_r3" class="flap" type="box" pos="6.9605 -7.0461 12.601" size="0.4975 0.3178 0.0394"/>
+        </body>
       </body>
     </body>
   </worldbody>
+
+  <tendon>
+    <!-- The string: lift1 - 0.25 x winch can't go below 0, so winding the winch (+) pulls the lift up and the
+         string goes slack if something holds the lift up. ESTIMATE: 0.25 in per radian (a 0.5 in drum); the engine
+         rewrites it from SIM3D_LIFT_IN_PER_DEG (claw travel = 3 x lift1) -->
+    <fixed name="string" limited="true" range="0 1000" solreflimit="0.004 1"><joint joint="lift1" coef="1"/><joint joint="winch" coef="-0.25"/></fixed>
+    <!-- The pawls: the axle can't turn ahead of the carrier (the winch) past the tooth a pawl sits behind
+         (the upper limit, which the engine moves; it starts at 0) -->
+    <fixed name="pawl" limited="true" range="-1e6 0" solreflimit="0.004 1" damping="0.005"><joint joint="axle" coef="1"/><joint joint="winch" coef="-1"/></fixed>
+    <!-- Each claw arm's opening on the carriage: its turn on its shaft plus the shaft's turn. + = open, 0 = the
+         CAD's pose (shut, rollers 0.336 in apart: the closed stop, inferred). ESTIMATE: 0 to 80 deg (1.3963 rad),
+         friction 7.75 kg in^2/s^2 (must stay under 2 x the rollers' 31 plus CLAW_DRAG) and damping 0.1 -->
+    <fixed name="arm_l" limited="true" range="0 1.396263" solreflimit="0.004 1" frictionloss="7.75" damping="0.1"><joint joint="slip_l" coef="1"/><joint joint="claw_shaft" coef="-1"/></fixed>
+    <fixed name="arm_r" limited="true" range="0 1.396263" solreflimit="0.004 1" frictionloss="7.75" damping="0.1"><joint joint="slip_r" coef="1"/><joint joint="claw_shaft_r" coef="-1"/></fixed>
+  </tendon>
+
+  <equality>
+    <!-- The cascade: every stage slides as far on the one below as stage 1 does on the tower -->
+    <joint name="cascade2" joint1="lift2" joint2="lift1" polycoef="0 1 0 0 0" solref="0.004 1"/>
+    <joint name="cascade3" joint1="lift3" joint2="lift1" polycoef="0 1 0 0 0" solref="0.004 1"/>
+    <!-- The flap chain, 8T -> 16T: the flaps turn at half the axle's speed (the engine may flip the sign to
+         choose which way they sweep, SIM3D_FLAP_SWEEP) -->
+    <joint name="flap_chain" joint1="flaps" joint2="axle" polycoef="0 -0.5 0 0 0" solref="0.004 1"/>
+    <!-- The claw: the pivots' 36T gears (1 : 1, the other way), and each arm's chain, 24T -> 12T: the roller
+         turns 2 x its pivot shaft relative to the arm -->
+    <joint name="claw_gears" joint1="claw_shaft_r" joint2="claw_shaft" polycoef="0 1 0 0 0" solref="0.004 1"/>
+    <joint name="claw_chain_l" joint1="roller_l" joint2="slip_l" polycoef="0 2 0 0 0" solref="0.004 1"/>
+    <joint name="claw_chain_r" joint1="roller_r" joint2="slip_r" polycoef="0 2 0 0 0" solref="0.004 1"/>
+  </equality>
+
+  <actuator>
+    <!-- The engine sets each one's gain, bias and force range every step (the motors' torque-speed lines); these are
+         placeholders -->
+    <general name="lift_motors" joint="winch" gainprm="1" biastype="affine" biasprm="0 0 0" forcelimited="true" forcerange="-1 1"/>
+    <general name="ratchet_motor" joint="axle" gainprm="1" biastype="affine" biasprm="0 0 0" forcelimited="true" forcerange="-1 1"/>
+    <general name="claw_motor" joint="claw_shaft" gainprm="1" biastype="affine" biasprm="0 0 0" forcelimited="true" forcerange="-1 1"/>
+  </actuator>
 </mujoco>

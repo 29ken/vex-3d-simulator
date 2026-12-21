@@ -1,9 +1,12 @@
 <!-- The 3D simulator's world: the field, its pieces and the robot. Inches, kilograms, seconds.
-     field.xml and pieces.xml are written by sim3d/tools/build-field.py; robot.xml by hand. -->
+     field.xml and pieces.xml are written by sim3d/tools/build-field.py; robot.xml by sim3d/tools/build-robot.py. -->
 <mujoco model="override-3d">
   <compiler meshdir="meshes" angle="degree" autolimits="true"/>
-  <!-- 1 ms steps, like the 2D simulator. Pieces at rest go to sleep and cost nothing until something touches them. -->
-  <option timestep="0.001" gravity="0 0 -386.09" integrator="implicitfast" cone="elliptic" sleep_tolerance="0.05">
+  <!-- 1 ms steps, like the 2D simulator. Pieces at rest go to sleep and cost nothing until something touches them.
+       noslip_iterations: MuJoCo's contacts are soft, so on its own a piece held by friction (in the claw) creeps
+       even under less than the friction's limit; the noslip pass removes that creep (about 20% slower). -->
+  <option timestep="0.001" gravity="0 0 -386.09" integrator="implicitfast" cone="elliptic" sleep_tolerance="0.05"
+          noslip_iterations="3">
     <flag sleep="enable"/>
   </option>
   <include file="field.xml"/>

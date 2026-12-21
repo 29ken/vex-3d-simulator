@@ -36,7 +36,10 @@ counts both from where they are when it starts.
 - [ ] **Flip a real toggle:** how many half turns of the flaps turn it red, and
       how many turn it blue? `TOGGLE_FLIPS_RED` and `TOGGLE_FLIPS_BLUE` in
       `src/auton/moves.cpp` (both 1). Time one flip: `FLIP_MS` in
-      `src/sub/toggle.cpp` (500).
+      `src/sub/toggle.cpp` (500). Also, for the 3D simulator: which way the
+      flaps' tips behind the robot move (down or up), and whether the toggle
+      ends seated on its mounts. There the flip's result depends on just these
+      and on how stiff the flaps are (`sim3d/README.md`, point 4).
 - [ ] **Lift ends:** the string doesn't start winding the wrong way at the
       bottom. Nothing slows the lift at the top, so don't hold R1 into the stop.
 - [ ] **Open the claw with the lift down.** In the CAD the lowest wheels would
@@ -116,7 +119,7 @@ picker.
       pieces short: `src/sub/lift.cpp` sends `lift.move(0)` once the lift is
       there, and PROS's documentation says a voltage command doesn't use the
       motors' HOLD brake mode. Then it needs `lift.brake()` when the power is 0.
-      In the 3D simulator the lift sinks 0.7 to 3 in during a route.
+      In the 3D simulator the lift sinks 0.5 to 1.6 in during a route.
 - [ ] **Lift speed:** time it from the bottom to the third-piece height with a
       piece in the claw. Degrees per second into `LIFT_SPEED_DPS` in
       `src/auton/auton.hpp` (1100). If the lift bounces when it arrives, lower
@@ -124,6 +127,18 @@ picker.
 - [ ] **Where a held piece sits:** hold a Cup+Pin in the claw over a goal and
       measure from the robot's centre to the piece's centre. `CLAW_REACH` in
       `src/auton/auton.hpp` (6.25). Every score is off by whatever this is off by.
+- [ ] **Does a pin slide down in the claw?** Take a standing pin off the tiles,
+      mark on the pin where the rollers touch it, raise the lift and drive a
+      little. In the 3D simulator the pin slides down until the low rollers sit
+      under its widest middle, about 1.8 in lower, and lands 1 to 1.8 in too low
+      on the alliance goal at `LIFT_ALLIANCE_GOAL` (`sim3d/README.md`, "What the
+      runs showed"). If the real one slides too, the lift heights need about 1.8 in
+      (140 degrees) more.
+- [ ] **For the 3D simulator, three quick measurements** (`sim3d/README.md`,
+      "Estimates"): the claw arm's drag (hold the claw motor still and pull an arm
+      round on its shaft with the luggage scale at a known distance: force x
+      distance); a cup on a tile, tilt the tile until it slides (friction = tan
+      of the angle); a known weight on a flap's tip, how far it drops.
 - [ ] **Catch width:** how far off centre do the rollers still take a piece? The
       routes count on 1.2 in either side.
 - [ ] **Claw times:** how long it needs to pull a piece in (`CLAW_PULL_IN_MS`,
@@ -194,7 +209,7 @@ behind the robot, looking toward the claw.
 Run each one 3 to 5 times, mark where the robot stops with tape, and read the
 terminal. The simulator has no real pieces, rollers or other robots, so these
 runs are the first test of every grab. (The 3D simulator, `sim3d/`, has the
-pieces, but its claw is a rule, not real rollers.)
+pieces and the claw's rollers, but its numbers are estimates.)
 
 - [ ] **Red Left 4, slowly first:** set `TOP_SPEED` in `src/auton/auton.hpp` to
       25 (it still fits in 15 s), then raise it in steps until grabs start

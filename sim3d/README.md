@@ -1,18 +1,21 @@
 # 3D simulator
 
-Runs an auton with real 3D physics, MuJoCo, on this Mac: the robot from the V4 CAD, the
-field from the official field CAD, and the 73 Cups and Pins on it (and the preload) as solid bodies. It runs the same
-code as the robot and the 2D simulator (`sim/`): the routes, RW's moves and the MCL, the
-claw, lift and toggle code. Then it reports what the claw took, where it let each piece go,
-what ended up on each goal, and where RW thought the robot was. It also writes a 3D replay you
-can turn and zoom.
+Runs an auton with real 3D physics, MuJoCo, on this Mac: the robot built from its CAD (every part's shape and
+mass, and its mechanisms moving), the field from the official field CAD, and the 73 Cups and Pins on it (and the
+preload) as solid bodies. It runs the same code as the robot and the 2D simulator (`sim/`): the routes, RW's moves
+and the MCL, the claw, lift and toggle code. Then it reports what the claw took, where it let each piece go, what
+ended up on each goal, which way each toggle ended, and where RW thought the robot was. It also writes a 3D replay
+you can turn and zoom.
 
-The 2D simulator is quicker and checks the routes' moves. This one checks what the 2D one
-can't:
+The 2D simulator is quicker and checks the routes' moves. This one checks what the 2D one can't:
+- Whether the claw takes a piece, holds it, and where the piece sits in it.
 - Whether a piece lands on its goal, and how far it was dropped.
-- Whether the robot's frame hits a goal or a piece.
-- How the omni wheels slide.
+- Whether the flaps turn a toggle over.
+- Whether the robot's frame hits a goal or a piece, and how the omni wheels slide.
 - Whether the lift holds its height.
+
+Everything here rests on estimates (the table below): read what it shows as "what to check at practice", not as
+results.
 
 ## Set up (once per computer)
 
@@ -20,166 +23,256 @@ can't:
 sh sim3d/setup.sh
 ```
 
-Downloads MuJoCo 4.2.0 (the physics, free, Apache 2.0) and three.js r159 (draws the
-replays, free, MIT) into `sim3d/.deps/`. Nothing is installed anywhere else. It needs
-python3 (for pip), curl and the internet; after that, no internet.
+Downloads MuJoCo 4.2.0 (the physics, free, Apache 2.0) and three.js r159 (draws the replays, free, MIT) into
+`sim3d/.deps/`. Nothing is installed anywhere else. It needs python3 (for pip), curl and the internet; after that,
+no internet. To rebuild the robot or the field from a CAD file, also once: `sh sim3d/setup.sh cad` (Python's CAD
+tools, into `sim3d/.deps/venv`).
 
 ## Run
+
+All the routes, from your code as it is:
+
+```
+sh sim3d/run-all.sh
+```
+
+It builds your code (about 20 s), runs every route in `sim3d/routes.txt` from its start, six at once (a 15 s route
+takes about 3 s), and prints a table: what the claw took, what it let go over a goal, the pin halves showing, the
+toggles, and how far RW's position was off. `sim3d/out/index.html` links each route's replay.
+- `sh sim3d/run-all.sh --all`: every auton in your code (RW's list) instead of `routes.txt`.
+- A route with no start in `routes.txt` (just its name), and every route with `--all`, starts where the auton
+  says it does: RW's pose as the auton begins (its `setPose()`), read by a 0.05 s run first. An auton that never
+  sets its pose on the field is left out, with a note.
+- `sh sim3d/run-all.sh --cad ROBOT.step`: first rebuild the robot from a new CAD export ("A new CAD", below).
+- Anything after goes to every run (`--seed 2`, `--ideal`).
+
+One route:
 
 ```
 sh sim3d/run-sim3d.sh "Red Left 4" --start -62.61,-6.78,90
 ```
 
-The same `--start` positions and auton names as the 2D simulator (see the main README).
-`--time`, `--seed`, `--ideal` (no sensor noise or IMU drift) and `--out` work as there.
-`--frame`, `--goal-seat`, `--walls`, `--size` and `--profile` don't apply: the robot here is
-`model/robot.xml`, the field is always the full Override field, and the drive is the motor
-model below. Like the 2D simulator it builds your code first (about 20 s); a 15 s route then
-takes about 2 s.
+The same `--start` positions and auton names as the 2D simulator (see the main README). `--time`, `--seed`,
+`--ideal` (no sensor noise or IMU drift) and `--out` work as there. `--frame`, `--goal-seat`, `--walls`, `--size`
+and `--profile` don't apply: the robot here is `model/robot.xml`, the field is always the full Override field, and
+the drive is the motor model below.
 
 It prints RW's log as usual, then:
-- **What happened:** each toggle flip (where the robot's back was), each piece the claw took,
-  and each one it let go. For a let-go over a goal: how far off the goal's middle it was,
-  and how high its bottom was above the top of whatever was on that goal (`cleared by`, or
-  `too low`). It also says how many lift degrees would have cleared it by 0.3 in.
-- **On the goals at the end:** what is on each goal, and the pin halves showing. A half
-  counts unless it is down inside a goal or inside a cup's gray half (game manual <SC3>).
+- **What happened:** each toggle flip (where the robot's back was), each time a toggle turned, each piece the claw
+  took, and each one it let go. For a let-go over a goal: how far off the goal's middle it was, and how high its
+  bottom was above the top of whatever was on that goal (`cleared by`, or `too low`). It also says how many lift
+  degrees would have cleared it by 0.3 in.
+- **On the goals at the end:** what is on each goal, and the pin halves showing. A half counts unless it is down
+  inside a goal or inside a cup's gray half (game manual <SC3>).
+- **The toggles:** the colour on top of each, how far it turned and lifted, and whether it is seated.
 - **The lift sank:** how far the lift came down while the code had it at 0 V (see below).
-- The **replay**: `sim3d/out/<auton>.html`. Open it in a browser. Drag to turn, scroll to
-  zoom, shift-drag to move. Click a line under "What happened" to jump there. Add
-  `#t=5.3&camera=top` to the address to open at 5.3 s, seen from above.
-  Times are the program's clock, the same as the route's own log: the auton starts about
-  1 s in, after `initialize()`.
+- **The auton's own start:** RW's pose as the auton began.
+- The **replay**: `sim3d/out/<auton>.html`. Open it in a browser. Drag to turn, scroll to zoom, shift-drag to
+  move. Click a line under "What happened" to jump there. Add `#t=5.3&camera=top` to the address to open at
+  5.3 s, seen from above. Times are the program's clock, the same as the route's own log: the auton starts about
+  1 s in, after `initialize()`. The robot is drawn from its CAD (`robot-mesh-<hash>.js` beside the page).
+
+The mechanisms on their own, driven with fixed voltages and no robot code:
+`sh sim3d/tools/mechtest.sh lift` (or `claw`, `flip`, `all`).
 
 ### Options for the 3D simulator only
 
-Set before the command, e.g. `SIM3D_SIDE_GRIP=0.3 sh sim3d/run-sim3d.sh ...`:
+Set before the command, e.g. `SIM3D_SIDE_GRIP=0.3 sh sim3d/run-all.sh`:
 
 | Option | Default | What it does |
 |---|---|---|
-| `SIM3D_LIFT_IN_PER_DEG` | 0.0131 | Inches the claw rises per lift motor degree |
+| `SIM3D_LIFT_IN_PER_DEG` | 0.0131 | Inches the claw rises per lift motor degree (sets the string's drum) |
 | `SIM3D_GRIP` | 0.9 | Wheels' grip forward (the pull test in `TODO.md`) |
 | `SIM3D_SIDE_GRIP` | 0.2 | Omni wheels' drag sideways, as a fraction of the weight |
 | `SIM3D_SIDE_MODEL=2d` | off | Sideways, the 2D simulator's small skid instead (see below) |
 | `SIM3D_LIFT_IDLE=hold` | off | The lift holds its height at 0 V instead of sinking (see below) |
+| `SIM3D_CLAW_DRAG` | 0.1 | N·m: the pivot shafts' drag in the arms' bearings, which swings the arms and squeezes |
+| `SIM3D_CLAW_OPEN_DEG` | 80 | How far each claw arm opens |
+| `SIM3D_PAWL_DEG` | 30 | The ratchet's click, degrees of the axle |
+| `SIM3D_FLAP_SWEEP` | down | Which way the flaps turn in a flip: `down` (their tips behind the robot move down) or `up` |
+| `SIM3D_FLAP_PARK_DEG` | 90 | Where the flaps are parked when the program starts, degrees from flat |
+| `SIM3D_FLAP_STIFF` | 0.05 | N·m/rad: how stiff each rubber flap is to bend |
 | `SIM3D_PRELOAD=none` | a pin | Start with nothing in the claw |
 | `SIM3D_TRACE=100` | off | Print the robot's state every 100 ms, with what it touches |
+| `SIM3D_MODEL_DIR` | `sim3d/model` | Another model folder (to try a changed model without touching this one) |
 
 ## What it simulates
 
-- **Drive:** 3 blue motors per side, with the V5 motor's torque falling as it speeds up and
-  its current limit; 0.4 V of friction, as in the 2D simulator. Each side's wheels grip the
-  tiles up to `SIM3D_GRIP` times their share of the weight and slip past that. The share
-  changes as the robot speeds up, brakes or turns. The encoders count the wheels' turns, so
-  slip and slides fool RW's odometry the way they would on the robot.
-- **Omni wheels sideways:** the rollers roll, so what holds the robot sideways is only their
-  drag, `SIM3D_SIDE_GRIP`. Here that drag is the same at any sideways speed, like the
-  rollers' bearing friction. Then in a turn made while moving, the front wheels roll sideways
-  one way and the back wheels the other, so their drag cancels, and the robot slides outward
-  until its middle moves sideways faster than the wheels swing. That is about 4 in for each
-  radian it turns (half the 8.5 in wheelbase), at any speed; a turn on the spot doesn't
-  slide. The drive encoders can't see it, and there is no sideways tracking wheel: only the
-  MCL can notice. If instead the drag grows with sideways speed, the robot curves with only a
-  small skid: that is the 2D simulator's model (`lateral_skid`), `SIM3D_SIDE_MODEL=2d` here.
-  **Which one the robot is closer to is this simulator's biggest unknown.** The first bend of
-  Red Left 4 at full speed shows it (`TODO.md`, section 6).
-- **Lift:** the two lift motors (the ratchet motor's help going up is left out) raise the
-  claw `SIM3D_LIFT_IN_PER_DEG` per degree, against its weight and a held piece's.
-  `lift.cpp` sends `lift.move(0)` once the lift gets there. PROS's documentation says a
-  voltage command doesn't use the motor's brake mode, so HOLD doesn't hold it. Here, 0 V
-  brakes the motors (shorted windings) and the lift sinks under its weight, about 1 in/s with
-  these estimates. `SIM3D_LIFT_IDLE=hold` holds it instead, as `lift.brake()` would. If the
-  code is changed to call `lift.brake()`, this simulator holds it with no option.
-- **Claw**, by rule (its rollers are a draft in the CAD): with the rollers pulling in, the
-  lowest piece standing within 2 in of the claw's middle and up to 2.6 in past where it is held
-  is pulled back to 6.25 in ahead of the centre (`CLAW_REACH`) and held. A stack goes
-  together: a pin in a cup rides in it. Held, the motor stalls and draws its stall current,
-  which is how `claw.cpp` knows it has gripped. Opening lets go once the claw is half open;
-  what it lets go of falls where the physics takes it.
-- **Pieces and goals:** every Cup and Pin is a solid body with its own shape. Mass and
-  inertia come from the CAD (44 g per cup half, 48 g per pin half, at the ESTIMATED density
-  of 1.05 g/cm³). Goals, stands, loaders and toggles are fixed solid parts. Pieces in the
-  CAD's places settle to within 0.4 in. A pin in a goal or cup sits up to 0.33 in higher than
-  in the CAD, because the slots its tabs fit in aren't modelled.
-- **Distance sensors:** rays into the 3D field, at each sensor's height. They see goals,
-  walls, pieces, and a piece in the claw. Noise and delay are as in the 2D simulator.
+- **The robot:** built from its CAD by `tools/build-robot.py`. Every part has its CAD shape; the parts that can
+  touch something collide as convex pieces of their shape. Each part's mass is its CAD volume times its material's
+  density, corrected where the CAD's material is wrong (`Steel` for the plastic wheels, gears and sprockets) and
+  scaled to VEX's weights for the motors, battery and brain: 6.42 kg (14.1 lb) in all, not weighed.
+- **Drive:** 3 blue motors per side, with the V5 motor's torque falling as it speeds up and its current limit;
+  0.4 V of friction, as in the 2D simulator. Each side's wheels grip the tiles up to `SIM3D_GRIP` times their
+  share of the weight and slip past that. The share changes as the robot speeds up, brakes or turns. The encoders
+  count the wheels' turns, so slip and slides fool RW's odometry the way they would on the robot.
+- **Omni wheels sideways:** the rollers roll, so what holds the robot sideways is only their drag,
+  `SIM3D_SIDE_GRIP`. Here that drag is the same at any sideways speed, like the rollers' bearing friction. Then in a
+  turn made while moving, the front wheels roll sideways one way and the back wheels the other, so their drag
+  cancels, and the robot slides outward until its middle moves sideways faster than the wheels swing. That is about
+  4 in for each radian it turns (half the 8.5 in wheelbase), at any speed; a turn on the spot doesn't slide. The
+  drive encoders can't see it, and there is no sideways tracking wheel: only the MCL can notice. If instead the drag
+  grows with sideways speed, the robot curves with only a small skid: that is the 2D simulator's model
+  (`lateral_skid`), `SIM3D_SIDE_MODEL=2d` here. **Which one the robot is closer to is one of this simulator's
+  biggest unknowns.** The first bend of Red Left 4 at full speed shows it (`TODO.md`, section 6).
+- **Cascade lift:** the two lift motors turn the winch, whose string pulls the first stage up; the second stage and
+  the carriage follow it (cascade), so the claw rises 3 times as far as the string winds. The string only pulls: it
+  goes slack if something holds the lift up. `lift.cpp` sends `lift.move(0)` once the lift gets there. PROS's
+  documentation says a voltage command doesn't use the motor's brake mode, so HOLD doesn't hold it. Here, 0 V
+  brakes the motors (shorted windings) and the lift sinks under its weight, about 0.5 to 1.6 in in a route with
+  these estimates. `SIM3D_LIFT_IDLE=hold` holds it instead, as `lift.brake()` would.
+- **Ratchet** (Ratchet V2 in the CAD): the ratchet motor turns the ratchet axle. Forward, the pawls lock it to the
+  carrier, whose 48T turns the winch's 48T: it helps the lift up. Reverse, the pawls click (every 30 degrees) and
+  the axle's sprockets turn the flaps through chain at half its speed. The lift going up turns the carrier under
+  the pawls (they click); coming down, it drags the axle and the flaps with it, since the ratchet motor coasts.
+- **Claw, by contact:** the claw motor turns the left arm's pivot shaft; the two pivot shafts are geared together,
+  and each turns its roller through a chain (2 times). Pulling in, the shafts' drag in the arms' bearings
+  (`SIM3D_CLAW_DRAG`) swings the arms shut onto the piece, and the rollers pull it back against the backstop. Then
+  the motor stalls and draws its stall current, which is how `claw.cpp` knows it has a grip. Reversed, a one-way
+  lock stops the rollers, so the shafts swing the arms open to their stop. What holds a piece is only the rollers'
+  squeeze and friction, so a piece can slide in the claw (below). The simulator counts a piece as taken when it
+  touches both arms for 30 ms, and let go when it touches neither for 100 ms.
+- **Toggle flaps:** the flaps turn on the toggle shaft, each rubber flap bending (`SIM3D_FLAP_STIFF`) where it
+  leaves its metal flapper. `flipToggle()` runs the ratchet motor in reverse as on the robot, so the flaps sweep
+  through the toggle's bar, and the bar rolls over in its slots (or doesn't) by the physics. At the start the flaps
+  are parked upright (`SIM3D_FLAP_PARK_DEG`): flat, as in the CAD, the back flap would reach 0.95 in past the
+  robot's back, into a toggle the robot is backed onto.
+- **Field toggles:** bars that rest on their mounts by gravity, can lift in their leaning slots, and roll over when
+  something pushes them. Yellow is up at the start; the other two faces' colours are inferred (`tools/build-field.py`).
+- **Pieces and goals:** every Cup and Pin is a solid body with its CAD shape. Mass and inertia come from the CAD
+  (44 g per cup half, 50 g per pin half, at the ESTIMATED density of 1.05 g/cm³). Goals, stands, loaders, walls and
+  the toggles' mounts are fixed solid parts. Pieces in the CAD's places settle to within 0.01 in. A pin in a goal
+  or cup sits up to 0.33 in higher than in the CAD, because the slots its tabs fit in aren't modelled.
+- **Distance sensors:** rays into the 3D field, at each sensor's height. They see goals, walls, pieces, and a piece
+  in the claw. Noise and delay are as in the 2D simulator.
 - **IMU:** the robot's real turn, with the 2D simulator's error and drift.
-- **Toggle:** the flaps aren't simulated (`flipToggle()` just waits, as in the 2D
-  simulator). Each flip checks the robot is there: its back within 1 in of the wall, under 10
-  degrees off square, its centre on the toggle's 25.84 in bar.
 
 ## Estimates
 
-Numbers not measured on the robot. Each is labelled in the code; `TODO.md` says how to
-measure the ones that matter most.
+Numbers not measured on the robot. Each is labelled ESTIMATE in the code where it is set; `TODO.md` says how to
+measure the ones that matter most. The ones marked **matters** change what the routes do.
 
 | Estimate | Value | From | Measure it |
 |---|---|---|---|
-| Robot weight | 15 lb (6.8 kg) | guess | weigh it (`TODO.md`, section 2) |
+| Robot weight | 6.42 kg (14.1 lb) | CAD volumes, densities, VEX's weights | weigh it (`TODO.md`, section 2) |
 | Forward grip | 0.9 | 11111Y's video, 350 in/s² | pull test (`TODO.md`, section 2) |
-| Sideways grip | 0.2 | omni rollers' bearing and foam drag, reasoned | sideways pull (`TODO.md`, section 2) |
-| Lift inches per degree | 0.0131 | V4 CAD: winch on 0.5 in spacers, 3 cascade stages | claw height at two lift readings (`TODO.md`, section 3) |
-| Lift at 0 V | sinks | PROS documentation | raise it and let go (`TODO.md`, section 3) |
-| Claw catch | 2 in either side | the routes' comments | `TODO.md`, section 3, catch width |
-| Claw rollers' shape | V4 CAD rollers, solid 2.0 to 2.4 in out | draft CAD | when the claw is built |
+| **Sideways grip** | 0.2 | omni rollers' bearing and foam drag, reasoned | sideways pull (`TODO.md`, section 2) |
+| Lift inches per degree | 0.0131 | V4 CAD: 3 cascade stages; the string's drum radius (0.25 in) isn't in the CAD | claw height at two lift readings (`TODO.md`, section 3) |
+| **Lift at 0 V** | sinks | PROS documentation | raise it and let go (`TODO.md`, section 3) |
+| **Claw drag** | 0.1 N·m per arm | chosen: the claw holds a pin through a full-power drive and reverse only from 0.08 to 0.2 (below that the pin slides out; at 0.3 the arms stall the motor first). The real claw holds pins (Ken's video) | with the claw motor held still, the force that turns an arm on its shaft, times its distance from the shaft |
+| Claw arms open | 80 degrees | Ken's video | the claw open |
+| **Pieces on the tiles** | friction 0.8 | no measured value found for plastic on EVA foam; from 0.6 up the claw lifts a standing pin, at 0.5 and below the pin tips over | tilt a tile with a cup on it until it slides: friction = tan(angle) |
+| Pieces on plastic and metal | friction 0.4 | plastic on plastic, reasoned | - |
+| Rubber (claw rollers, flaps) | friction 1.0 | rubber on plastic | - |
+| **Flap stiffness** | 0.05 N·m/rad | rubber (about 5 MPa) of the flaps' size, with the zip-ties | hang a known weight on a flap's tip: stiffness = W × L² / d (W the weight in newtons, L the flap's free length and d how far its tip drops, both in metres) |
+| **Flaps' sweep** | down | the CAD doesn't show which way the string winds | watch a flip |
+| Flaps parked at | 90 degrees from flat | toggle.cpp's "parked clear" (54 to 126 degrees clears) | look at the robot when the program starts |
+| Ratchet click | 30 degrees | CAD: 12T and two pawls | - |
 | Preload | one pin, the alliance's colour | the 2-half count on the alliance goal | ask the drive team |
-| Piece weight | 96 g a pin, 88 g a cup | CAD volume x 1.05 g/cm³ | kitchen scale |
-| 5.5W motor stall torque | 0.5 N·m | about half an 11W motor | - |
+| Piece weight | 100 g a pin, 88 g a cup | CAD volume × 1.05 g/cm³ | kitchen scale |
+| 5.5 W motor stall torque | 0.5 N·m | about half an 11 W motor | - |
+| Motors' rotors, gearbox friction | small | `tools/build-robot.py` | - |
 
-## What the first runs showed (2026-12-21)
+## What the runs showed (2026-12-22)
 
-All 12 routes, in two set-ups. These depend on the estimates above, so read them as "what to
-check at practice", not as results:
-1. **As modelled** (sideways grip 0.2, the lift sinks at 0 V): in every route the preload is let
-   go at 2.40 s beside its goal, 7.3 in from its middle. The first bend into the goal turns
-   about 90 degrees at 35 to 45 in/s, and the robot slides wide; RW's odometry doesn't see it.
-   With sideways grip from 0.1 to 0.5 it still misses: below about 0.3 it slides, above that
-   the rollers' drag holds back the turn and it runs wide. Separately, the lift sinks 0.7 to
-   3 in during a route.
-2. **The 2D simulator's skid, with the lift holding** (`SIM3D_SIDE_MODEL=2d
-   SIM3D_LIFT_IDLE=hold`): the preload scores in all 12, 0.26 in off the goal's middle, its
-   bottom 0.71 in above the goal. After that:
-   - Swinging in to the first wall stack, the rollers (already pulling in) sweep in the bare
-     cup beside the stack, 2 in off the claw's middle, so the claw is full when it reaches
-     the stack. The current spike still says "gripped".
-   - Taking that cup back to the alliance goal, the frame's side hits the goal in some routes.
-     The knock moves the robot, RW doesn't see it, and the cup is let go about 5 in from
-     the goal's middle.
-   - The second wall stack isn't taken in any route. The rollers are still pulling in when the
-     robot gets to the black goal, so they take the yellow pin already on it and drop it back.
-   This set-up never reached a black goal with a piece, so it says nothing yet about
-   `LIFT_NEUTRAL_GOAL`.
+All 12 routes, in two set-ups: as modelled, and with the 2D simulator's skid and the lift holding
+(`SIM3D_SIDE_MODEL=2d SIM3D_LIFT_IDLE=hold`). These rest on the estimates above. No route scored, in either.
+1. **The claw takes the preload** in every route: it pulls it to 6.33 in ahead of the robot's centre, and the
+   motor stalls.
+2. **The preload slides down in the claw.** A pin is widest in its middle (1.58 in radius) and narrow at its ends
+   (0.69 in). The claw takes it off the tiles by its lower part; when the lift rises and the robot drives, the pin
+   slides down through the rollers until they sit under its widest middle, where it hangs: about 1.8 in lower than
+   where it was taken. It is the shape that settles it there: the same with any claw drag from 0.08 to 0.2 N·m.
+   So at `LIFT_ALLIANCE_GOAL` (300 degrees, 3.9 in) the pin's bottom is 1.0 to 1.8 in below the alliance goal's
+   top when it is let go (3.8 in the Blue Right routes); the simulator says about 400 to 460 degrees would have
+   cleared it. **Check at practice:** lift a pin in the claw, drive, and see whether it slides down.
+3. **As modelled, the first bend slides wide** and the preload is let go 4.7 to 7.9 in from its goal's middle,
+   not over it; RW's position is 17 to 33 in off at its worst in each route. With the 2D skid it gets over the
+   goal: 0.2 to 1.8 in off its middle in nine routes, 3.9 in in the three Blue Right routes.
+4. **No flip ends with a toggle turned and seated.** As modelled, in 9 routes the flip rolls the toggle to blue
+   and it falls back to yellow 0.2 to 0.4 s later; on the +x wall it is left lifted off its mounts. With the 2D
+   skid none turns. On the bench (`mechtest flip`, robot pressed onto the wall) it depends on the flaps' stiffness
+   and on which way they sweep, neither measured:
 
-To see one: `SIM3D_SIDE_MODEL=2d SIM3D_LIFT_IDLE=hold sh sim3d/run-sim3d.sh "Red Left 4"
---start -62.61,-6.78,90`, then open `sim3d/out/Red-Left-4.html`.
+   | Flaps sweep | 0.03 | 0.05 (default) | 0.1 | 0.15 | 0.2 | 0.3 N·m/rad |
+   |---|---|---|---|---|---|---|
+   | down | not turned | 31 degrees, perched | 10 degrees, perched | not turned | not turned | not turned |
+   | up | not turned | 25 degrees, perched | 32 degrees, perched | 240 degrees (two faces), blue, seated | 173 degrees, red, not seated | not turned |
+
+   Stiffer flaps (0.8 and up) catch on the wall's top rail or jam against the bar. How sensitive this is: before
+   the noslip pass (`model/world.xml`) was added, "down, 0.1" gave a clean flip to blue. So this simulator can't
+   yet say whether a flip works; a real flip at practice can. One flip from yellow gives one colour on every wall,
+   red or blue depending on which way the flaps sweep (`TOGGLE_FLIPS_RED` and `TOGGLE_FLIPS_BLUE` in
+   `src/auton/moves.cpp`).
+5. **The lift sinks** 0.5 to 1.6 in during a route at 0 V.
+
+Earlier (2026-12-21), with the claw by rule (a piece held where it was taken), the preload scored in all 12 with
+the 2D skid, its bottom 0.71 in above the goal. Point 2 is the difference.
+
+To see one: `SIM3D_SIDE_MODEL=2d SIM3D_LIFT_IDLE=hold sh sim3d/run-sim3d.sh "Red Left 4" --start -62.61,-6.78,90`,
+then open `sim3d/out/Red-Left-4.html`.
+
+## A new CAD
+
+When the robot changes, export it from Fusion as STEP (File > Export > STEP, the whole robot), then:
+
+```
+sh sim3d/run-all.sh --cad ROBOT.step
+```
+
+That turns the STEP into the robot's mesh (`tools/step-to-mesh.py`; how long that takes for the whole robot isn't
+known yet), rebuilds the robot (`tools/build-robot.py`: shapes, masses, mechanisms, the drawing; about 20 s), and
+runs every route. Your code needs nothing: each run
+builds it.
+
+What can't be automatic, and why:
+- **What moves.** A CAD file has no joints (the V4 CAD has none, and STEP can't carry them), so which parts are the
+  lift's stages, the claw's arms and rollers, the winch, the ratchet and the flaps, and the axes they turn about,
+  is a map in `tools/build-robot.py` ("Where the mechanisms are", and `assign()`, by assembly name). A new CAD with
+  the same mechanisms in the same places needs nothing. If they moved or were renamed, the build stops before
+  writing anything and says which part of the model got no parts and which name or number to change.
+- **Which way the robot faces.** `tools/step-to-mesh.py` finds it from the CAD: the four parts named "Omni" are the
+  drive wheels, the parts named "Claw" are the front. Other names: change `WHEEL_NAME` and `FRONT_NAME` there.
+- **What isn't in the CAD:** the string's drum, how far the stages slide, the claw's drag, the flaps' stiffness,
+  the motors' rotors (the estimates table). A new mechanism needs code in the builder and the engine.
+- **Hidden parts:** Fusion may or may not export them; the build lists every assembly and where its parts went.
+- **Untested:** the STEP path hasn't been run on a real export of this robot yet (only on a single part, where it
+  stops as it should). The robot here was read straight out of Fusion; its mesh is in `sim3d/cad/`, not in git
+  (21 MB), and `python3 sim3d/tools/build-robot.py` rebuilds from it on this computer.
 
 ## Files
 
 ```
-setup.sh              downloads MuJoCo and three.js into .deps/
-run-sim3d.sh          builds and runs it (like sim/run-sim.sh)
+setup.sh              downloads MuJoCo and three.js into .deps/ (and, with "cad", Python's CAD tools)
+run-sim3d.sh          builds and runs one route (like sim/run-sim.sh)
+run-all.sh            builds once and runs every route, then the summary
+routes.txt            the routes run-all.sh runs, with their starts
 engine3d.cpp          the engine: the same hooks as sim/sim-engine.cpp, with MuJoCo for the physics
 viewer3d.html         the replay page (copied to out/ with the run and three.js inside)
 model/world.xml       the world: includes the three below, 1 ms steps, inches
-model/robot.xml       the robot, by hand from the V4 CAD (each number says where it is from)
+model/robot.xml       the robot                    } written by tools/build-robot.py
+model/robot-render.js its drawing (every part)     }
 model/field.xml       the field's fixed parts      } written by tools/build-field.py
 model/pieces.xml      the Cups and Pins            }
-model/meshes/         their collision shapes       }
+model/meshes/         collision shapes (robot_*: the robot's)
 model/pieces.txt, pieces.json, shapes.json: the pieces' colours and places, the parts' outlines
+tools/build-robot.py  builds the robot model from its CAD mesh
+tools/step-to-mesh.py turns a STEP export of the robot into that mesh
 tools/build-field.py  builds the field model from the official field CAD
+tools/summary.py      run-all.sh's table
+tools/mechtest.cpp    the mechanisms on their own (mechtest.sh builds and runs it)
+cad/                  the robot's CAD mesh (not in git)
 ```
 
 ### Rebuilding the field model
 
-Only needed if the field changes. Get VEX's official Override field CAD (`v5rc-override-fieldcad.zip`,
-with `276-9250-000 (2026-04-26).STEP` inside), then, with Python 3 and `pip install cascadio
-trimesh scipy shapely mujoco==4.2.0`:
+Only needed if the field changes. Get VEX's official Override field CAD (`v5rc-override-fieldcad.zip`, with
+`276-9250-000 (2026-04-26).STEP` inside), then (after `sh sim3d/setup.sh cad`):
 
 ```
-python3 sim3d/tools/build-field.py "276-9250-000 (2026-04-26).STEP"
+sim3d/.deps/venv/bin/python sim3d/tools/build-field.py "276-9250-000 (2026-04-26).STEP"
 ```
 
-The first time it turns the STEP into a GLB next to it (a few minutes); after that it takes
-about 10 s. It cuts each hollow part (goal tops, cups) into slices around its axis, so a pin
-can drop into a goal or a cup. It writes the model and settles the pieces where the CAD has
-them.
+The first time it turns the STEP into a GLB next to it (a few minutes); after that it takes about 20 s. It cuts
+each hollow part (goal tops, cups) into slices around its axis, so a pin can drop into a goal or a cup. It writes
+the model and settles the pieces where the CAD has them.

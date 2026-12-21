@@ -3,8 +3,18 @@
 # sim3d/.deps, for sim3d/run-sim3d.sh. Run once per computer: sh sim3d/setup.sh. Needs python3 (for pip),
 # curl and an internet connection.
 # Nothing is installed anywhere else; delete sim3d/.deps to remove it.
+#
+# sh sim3d/setup.sh cad: also Python's CAD tools, into sim3d/.deps/venv, for rebuilding the robot from a new CAD
+# export (sh sim3d/run-all.sh --cad ROBOT.step). Only needed for that.
 set -e
 cd "$(dirname "$0")"
+if [ "$1" = "cad" ]; then
+  if [ ! -x .deps/venv/bin/python ]; then python3 -m venv .deps/venv; fi
+  # The versions the robot and field builders were written and checked with
+  .deps/venv/bin/python -m pip install -q cascadio==0.1.1 trimesh==5.2.5 numpy==2.5.5 scipy==1.18.1 shapely==2.2.0 \
+    networkx==3.7 coacd==1.0.14 fast-simplification==0.2.0 mujoco==4.2.0
+  echo "Python's CAD tools are ready in sim3d/.deps/venv"
+fi
 VERSION=4.2.0
 DEPS=.deps
 THREE_VERSION=0.159.0  # the last three.js with a one-file build, which each replay page carries inside it
