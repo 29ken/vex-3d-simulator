@@ -1,0 +1,12 @@
+<!-- The 3D simulator's world: the field, its pieces and the robot. Inches, kilograms, seconds.
+     field.xml and pieces.xml are written by sim3d/tools/build-field.py; robot.xml by hand. -->
+<mujoco model="override-3d">
+  <compiler meshdir="meshes" angle="degree" autolimits="true"/>
+  <!-- 1 ms steps, like the 2D simulator. Pieces at rest go to sleep and cost nothing until something touches them. -->
+  <option timestep="0.001" gravity="0 0 -386.09" integrator="implicitfast" cone="elliptic" sleep_tolerance="0.05">
+    <flag sleep="enable"/>
+  </option>
+  <include file="field.xml"/>
+  <include file="pieces.xml"/>
+  <include file="robot.xml"/>
+</mujoco>

@@ -584,6 +584,8 @@ double motorPositionDeg(int32_t port) { MotorState& m = motors()[port]; return m
 void motorSetPositionDeg(int32_t port, double deg) { MotorState& m = motors()[port]; m.zero_deg = m.raw_deg - deg; }
 double motorRpm(int32_t port) { return motors()[port].rpm; }
 double motorFreeRpm(int32_t port) { return motors()[port].free_rpm; }
+double motorCurrentMa(int32_t port) { (void)port; return 500; }  // No loads here: the claw never feels a grip
+void toggleFlipped() {}
 
 double imuRotationDeg(int32_t port) {
   ImuState& imu = imuAt(port);

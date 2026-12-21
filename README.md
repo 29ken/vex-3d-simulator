@@ -97,6 +97,7 @@ include/                one header per subsystem, config.hpp (our ports and sett
                         rw/ and pros/ (library headers, not ours)
 firmware/               the PROS and RW-Template libraries the robot links against
 sim/                    the simulator: runs an auton on this computer and writes a replay
+sim3d/                  the 3D simulator: the same, with 3D physics for the field, pieces and robot
 sign/                   a separate program for slot 2 that only plays the team's animation (sign/README.md)
 vr-skills/              a separate Python program for VEX VR Skills; nothing to do with the robot code
 TODO.md                 the practice checklist
@@ -146,6 +147,17 @@ Right 2, Skills) put `OLDER_ROUTES=1` in front:
 
 Other useful options: `--seed N` (a different random run), `--wall stick`
 (a wall that grips a corner instead of letting it slide), `--help`.
+
+**3D simulator** (`sim3d/`, needs the internet once to download MuJoCo). The same
+autons with real physics: the field's goals and all its Cups and Pins as solid
+bodies, the omni wheels' slide, the lift's height, and where each piece the claw
+lets go lands. It writes a 3D replay to `sim3d/out/`. Its unmeasured numbers, and
+what its first runs showed, are in `sim3d/README.md`.
+
+```
+sh sim3d/setup.sh                                          # once
+sh sim3d/run-sim3d.sh "Red Left 4" --start -62.61,-6.78,90
+```
 
 ## Settings: where each number lives
 

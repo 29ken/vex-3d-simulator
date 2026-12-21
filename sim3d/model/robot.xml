@@ -1,0 +1,75 @@
+<!-- The robot for the 3D simulator, from the Fusion model "Override Season V4" (read 2026-12-21).
+     Inches, kilograms, seconds. The robot's frame: x to its right, y forward (toward the claw), z up from the
+     tiles; (0, 0) is the middle of the four drive wheels, the point RW tracks.
+     ESTIMATE marks a number that isn't measured on the robot or read off the CAD: sim3d/README.md lists them
+     and how to measure each.
+
+     Only what touches the field is here, as boxes: the frame, the lift tower, the claw. The wheels are four
+     frictionless balls that carry the weight; sim3d/engine3d.cpp works out the wheels' grip and pushes the robot
+     with it (MuJoCo's friction can't roll freely sideways the way an omni wheel's rollers do).
+     Collision bits: see sim3d/model/field.xml; the claw's rollers have their own, 64. -->
+<mujoco model="robot">
+  <default>
+    <default class="frame">
+      <!-- ESTIMATE: metal and polycarbonate on the field's plastic -->
+      <geom type="box" contype="2" conaffinity="21" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+    </default>
+    <default class="rollers">
+      <!-- The claw's rollers are soft and spin: what they do to a piece is sim3d/engine3d.cpp's rule (pulled in
+           and held), so here they only meet the field's fixed parts (collision bit 64, which pieces don't have) -->
+      <geom type="box" contype="64" conaffinity="1" group="2" friction="0.3" solref="0.004 1" rgba=".85 .85 .85 1"/>
+    </default>
+    <default class="wheel">
+      <!-- Frictionless (condim 1, and priority so the tiles' friction isn't used) -->
+      <geom type="sphere" size="1.375" contype="32" conaffinity="16" condim="1" priority="1" group="2" rgba=".1 .1 .1 1"/>
+    </default>
+  </default>
+
+  <worldbody>
+    <body name="robot" sleep="never">
+      <freejoint name="robot"/>
+      <!-- ESTIMATE: 15 lb in all (this body 6.2 kg, the lift's carriage 0.6 kg). Weigh it: TODO.md, section 2.
+           Centre of mass 3.5 in up; turning inertia of a 12 x 15 in box. -->
+      <inertial pos="0 -0.5 3.5" mass="6.2" diaginertia="135 95 190"/>
+
+      <!-- Wheels: 2.75 in omni wheels, the drivetrain's track 9.96 in (rw-config.cpp), 4.25 in ahead of and
+           behind the centre (CAD: 2.95 to 5.55 in) -->
+      <geom name="wheel_lf" class="wheel" pos="-4.98 4.25 1.375"/>
+      <geom name="wheel_lb" class="wheel" pos="-4.98 -4.25 1.375"/>
+      <geom name="wheel_rf" class="wheel" pos="4.98 4.25 1.375"/>
+      <geom name="wheel_rb" class="wheel" pos="4.98 -4.25 1.375"/>
+
+      <!-- The drive's sides: outer rails 6.05 to 6.14 out, front braces from 3.40 out, 7.14 ahead
+           (ROBOT_FRONT) and 7.64 behind (ROBOT_BACK); 0.30 to 2.00 in up -->
+      <geom name="side_left" class="frame" pos="-4.77 -0.25 1.15" size="1.37 7.39 0.85"/>
+      <geom name="side_right" class="frame" pos="4.77 -0.25 1.15" size="1.37 7.39 0.85"/>
+      <!-- The back: brace and ramp plate, 5.24 to 7.64 behind -->
+      <geom name="back" class="frame" pos="0 -6.44 1.15" size="3.40 1.20 0.85"/>
+      <!-- The back of the U a goal seats in: a goal's base stops 3.01 in ahead of the centre (seated goal
+           5.82 to 6.23 ahead, GOAL_FROM_CENTRE_WHEN_SEATED). ESTIMATE: its height, 0.30 to 0.50 in up
+           (the CAD's goal aligner plate is 0.38 to 0.44) -->
+      <geom name="goal_stop" class="frame" pos="0 2.755 0.40" size="3.40 0.255 0.10"/>
+      <!-- The lift's tower: C-channels 2.45 to 3.05 out, 1.00 behind to 2.62 ahead, 1.95 to 17.95 up -->
+      <geom name="tower_left" class="frame" pos="-2.75 0.81 9.95" size="0.30 1.81 8.0"/>
+      <geom name="tower_right" class="frame" pos="2.75 0.81 9.95" size="0.30 1.81 8.0"/>
+
+      <!-- The lift's carriage and the roller claw on it. "lift" slides it straight up: it is how high the claw
+           is above where it sits with the lift down. sim3d/engine3d.cpp turns the lift motors' degrees into
+           inches (ESTIMATE, SIM3D_LIFT_IN_PER_DEG) and drives it. -->
+      <body name="carriage">
+        <joint name="lift" type="slide" axis="0 0 1" range="0 30" damping="2" armature="0.2"/>
+        <!-- ESTIMATE: 0.6 kg -->
+        <inertial pos="0 5 3" mass="0.6" diaginertia="5 3 4"/>
+        <!-- The backstop a piece is pulled against: 4.59 to 4.65 ahead, 0.6 to 8.25 up (CAD).
+             ESTIMATE: 2 in each side of the middle -->
+        <geom name="backstop" class="frame" pos="0 4.60 4.425" size="2.0 0.05 3.825"/>
+        <!-- The claw's rollers, as the solid edge they present to the side. V4 CAD: two pairs of 2.5 in rollers
+             on upright shafts 1.15 in either side of the middle and 7.42 in ahead, at 1.19 to 1.69 and 3.51 to
+             4.01 in up; so they reach 2.40 in out and 6.17 to 8.67 in ahead. ESTIMATE: what joins them (shown
+             here as solid from 2.0 in out, 1.19 to 4.01 in up); the V4 claw is still a draft. -->
+        <geom name="arm_left" class="rollers" pos="-2.20 7.42 2.60" size="0.20 1.25 1.41"/>
+        <geom name="arm_right" class="rollers" pos="2.20 7.42 2.60" size="0.20 1.25 1.41"/>
+      </body>
+    </body>
+  </worldbody>
+</mujoco>

@@ -24,6 +24,8 @@ namespace rwsim {
   void motorSetPositionDeg(int32_t port, double deg);
   double motorRpm(int32_t port);
   double motorFreeRpm(int32_t port);
+  double motorCurrentMa(int32_t port);  // What the motor draws (the 2D simulator always says 500)
+  void toggleFlipped();                 // flipToggle() ran (the 3D simulator checks where the robot was)
 
   // Sensors
   double imuRotationDeg(int32_t port);

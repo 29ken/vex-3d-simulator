@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RW 3D Sim Replay</title>
+<!-- The 3D simulator's replay page. sim3d/engine3d.cpp copies it to sim3d/out/<route>.html with three.js and the
+     run's data filled in, so the page works with no internet. Open that copy, not this file. -->
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1c2230; --muted: #5f6878; --line: #d8dde6; --tile: #e8ebf0;
+    --true: #1f6feb; --belief: #d9480f; --good: #2b8a3e; --warn: #c92a2a;
+    --scene: #dfe3ea; --floor: #c9ced8; --floor-line: #b3bac6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #11141a; --panel: #1a1f28; --text: #e5e8ee; --muted: #98a1b0; --line: #2b3240; --tile: #1f252f;
+      --true: #5ea8ff; --belief: #ff8a4c; --good: #63d47a; --warn: #ff6b6b;
+      --scene: #151920; --floor: #2a303b; --floor-line: #3a4250;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 14px 16px 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+  h1 { font-size: 18px; margin: 0; }
+  header .sub { color: var(--muted); }
+  main { display: flex; flex-wrap: wrap; gap: 16px; padding: 8px 16px 20px; align-items: flex-start; }
+  .field-wrap { flex: 1 1 520px; max-width: 900px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  #view { width: 100%; aspect-ratio: 4 / 3; display: block; touch-action: none; border-radius: 6px; cursor: grab; }
+  .hint { color: var(--muted); font-size: 12px; margin-top: 6px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
+  aside { flex: 1 1 280px; max-width: 460px; display: flex; flex-direction: column; gap: 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px; }
+  .card h2 { font-size: 13px; margin: 0 0 8px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  button, select { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
+  input[type=range] { width: 100%; accent-color: var(--true); }
+  .clock { font-variant-numeric: tabular-nums; color: var(--muted); }
+  .grid { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; font-variant-numeric: tabular-nums; }
+  .grid .k { color: var(--muted); }
+  .good { color: var(--good); } .warn { color: var(--warn); }
+  .events { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+  .events button { text-align: left; padding: 6px 8px; line-height: 1.35; }
+  .events button.past { opacity: 0.6; }
+  .note { color: var(--muted); font-size: 12px; }
+  .empty { padding: 40px 16px; text-align: center; color: var(--muted); }
+  .swatch { width: 22px; height: 0; border-top: 3px solid; display: inline-block; vertical-align: middle; margin-right: 6px; }
+</style>
+</head>
+<body>
+<script>/*THREE_JS*/</script>
+<script>
+const SIM = /*SIM3D_DATA*/null;
+</script>
+<header>
+  <h1>RW 3D Sim Replay</h1>
+  <span class="sub" id="title"></span>
+</header>
+<main id="app">
+  <section class="field-wrap">
+    <canvas id="view" aria-label="3D replay of the run"></canvas>
+    <div class="hint">
+      <span>Drag to turn · scroll to zoom · shift-drag or right-drag to move</span>
+      <span>Camera: <select id="camera" aria-label="Camera"><option value="follow">Follow the robot</option><option value="top">From above</option><option value="free">Free</option></select></span>
+      <span><i class="swatch" style="border-color:var(--true)"></i>where it went <i class="swatch" style="border-color:var(--belief);margin-left:8px"></i>where RW thought</span>
+    </div>
+  </section>
+  <aside>
+    <div class="card">
+      <div class="controls">
+        <button id="play">Play</button>
+        <select id="speed" aria-label="Playback speed">
+          <option value="0.25">0.25x</option><option value="0.5">0.5x</option>
+          <option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option>
+        </select>
+        <span class="clock" id="clock"></span>
+      </div>
+      <input type="range" id="time" min="0" max="0" value="0" aria-label="Time">
+    </div>
+    <div class="card"><h2>Right now</h2><div class="grid" id="now"></div></div>
+    <div class="card"><h2>What happened</h2><div class="events" id="events"></div>
+      <p class="note">Click one to jump there.</p></div>
+    <div class="card"><h2>On the goals at the end</h2><div class="grid" id="goals"></div>
+      <p class="note">Pin halves showing: not down inside a goal, not inside a cup's gray half.</p></div>
+    <div class="card"><h2>Estimates in this run</h2><div class="grid" id="estimates"></div>
+      <p class="note">Numbers not yet measured on the robot: sim3d/README.md says how to measure each.</p></div>
+  </aside>
+</main>
+<script>
+(function () {
+  if (!SIM || typeof THREE === 'undefined') {
+    document.getElementById('app').innerHTML = '<div class="empty">No run data. Run <code>sh sim3d/run-sim3d.sh "Auton Name" --start X,Y,H</code> and open the page it writes in sim3d/out/.</div>';
+    return;
+  }
+  const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const S = SIM.samples;
+  // Sample: [t, x, y, z, qw, qx, qy, qz, lift, open, held, bx, by, bh, moving, mcl, mx, my, moved]
+  // Times are the program's clock, as in the route's own log: the auton starts at SIM.autonStart, after initialize()
+  document.getElementById('title').textContent = SIM.name + ' · auton ' + (S[S.length - 1][0] - SIM.autonStart).toFixed(2) + ' s (' + SIM.reason + ') · times from the program\'s start, as in its log';
+
+  // ---- Scene: field coordinates (x right, y up the field, z up), inches ----
+  const canvas = document.getElementById('view');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(window.devicePixelRatio || 1);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(css('--scene'));
+  const camera = new THREE.PerspectiveCamera(40, 4 / 3, 1, 2000);
+  camera.up.set(0, 0, 1);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x667080, 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.4);
+  sun.position.set(-60, -90, 160);
+  scene.add(sun);
+
+  const mat = (color, opacity) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide,
+                                                                   transparent: opacity !== undefined, opacity: opacity === undefined ? 1 : opacity, depthWrite: opacity === undefined || opacity > 0.6 });
+  const COLOURS = { yellow: 0xf2c200, red: 0xe03131, blue: 0x1c7ed6, gray: 0x8d939e };
+  const pieceMat = c => c === 'clear' ? mat(0xe8f1ff, 0.35) : mat(COLOURS[c] || 0xaaaaaa);
+
+  // Tiles and their lines, walls
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(140.5, 140.5), mat(css('--floor')));
+  scene.add(floor);
+  const lines = [];
+  for (let i = -2; i <= 2; i++) lines.push(-70.25, i * 23.42, 0.02, 70.25, i * 23.42, 0.02, i * 23.42, -70.25, 0.02, i * 23.42, 70.25, 0.02);
+  const lineGeom = new THREE.BufferGeometry();
+  lineGeom.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
+  scene.add(new THREE.LineSegments(lineGeom, new THREE.LineBasicMaterial({ color: css('--floor-line') })));
+  for (const [x, y, w, h] of [[0, 70.75, 142.5, 1], [0, -70.75, 142.5, 1], [70.75, 0, 1, 140.5], [-70.75, 0, 1, 140.5]]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, 11.54), mat(0x9fb3c8, 0.3));
+    wall.position.set(x, y, 5.77);
+    scene.add(wall);
+  }
+
+  // A round part from its outline (rows of [height, inner radius, outer radius]) as a hollow shape turned about
+  // its axis. three.js turns shapes about y; `toAxis` puts that y along the axis.
+  function turned(profile, heightOf, material) {
+    const pts = profile.map(r => new THREE.Vector2(r[2], heightOf(r[0])));
+    for (let i = profile.length - 1; i >= 0; i--) pts.push(new THREE.Vector2(Math.max(profile[i][1], 0.01), heightOf(profile[i][0])));
+    pts.push(pts[0].clone());
+    return new THREE.Mesh(new THREE.LatheGeometry(pts, 40), material);
+  }
+  const toAxis = new THREE.Matrix4().set(0, 0, 1, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1);  // (x, y, z) -> (z, x, y)
+  const rowMatrix = T => new THREE.Matrix4().set(...T[0], ...T[1], ...T[2], ...T[3]);
+
+  // Fixed parts: goals and stands from their outlines, loaders and toggles from their collision shapes
+  const shapes = SIM.shapes.shapes, fixed = SIM.shapes.fixed, hulls = SIM.shapes.hulls || {};
+  const FIXED_COLOURS = { goal_top: 0x3d4350, stand_black: 0x23262c, stand_centre: 0x23262c, loader: 0x6c7480,
+                          loader_bar: 0x8d939e, loader_side: 0x6c7480, toggle_bar: 0x5c6470, toggle_cap: 0xd0d4da, toggle_mount: 0x4a5160 };
+  for (const name in fixed) {
+    for (const T of fixed[name]) {
+      const placed = rowMatrix(T);
+      if (shapes[name]) {
+        const info = shapes[name], a = info.axis;
+        const c = info.centre.slice(); c[a] = info.axis_low;
+        const e = k => [0, 1, 2].map(i => (i === k ? 1 : 0));
+        const u = e((a + 1) % 3), v = e((a + 2) % 3), w = e(a);
+        const toPart = new THREE.Matrix4().set(u[0], v[0], w[0], c[0], u[1], v[1], w[1], c[1], u[2], v[2], w[2], c[2], 0, 0, 0, 1);
+        const mesh = turned(info.profile, z => z, mat(FIXED_COLOURS[name] || 0x777777));
+        mesh.matrixAutoUpdate = false;
+        mesh.matrix.copy(placed).multiply(toPart).multiply(toAxis);
+        scene.add(mesh);
+      } else if (hulls[name]) {
+        for (const h of hulls[name]) {
+          const g = new THREE.BufferGeometry();
+          g.setAttribute('position', new THREE.Float32BufferAttribute(h.v, 3));
+          g.setIndex(h.f);
+          g.computeVertexNormals();
+          const mesh = new THREE.Mesh(g, mat(FIXED_COLOURS[name] || 0x777777));
+          mesh.matrixAutoUpdate = false;
+          mesh.matrix.copy(placed);
+          scene.add(mesh);
+        }
+      }
+    }
+  }
+
+  // Pieces: two halves each, joined at the body's origin; the body's +z runs out along the second half
+  function halfMesh(kind, colour, up) {
+    const info = shapes[kind + '_half'], top = info.profile[info.profile.length - 1][0];
+    const height = kind === 'cup' ? z => top - z : z => z;  // a cup half joins at its narrow end, a pin half at its flange
+    const mesh = turned(info.profile, height, pieceMat(colour));
+    const m = new THREE.Matrix4().multiply(up ? new THREE.Matrix4() : new THREE.Matrix4().makeRotationX(Math.PI)).multiply(toAxis);
+    mesh.matrixAutoUpdate = false;
+    mesh.matrix.copy(m);
+    return mesh;
+  }
+  const pieces = SIM.pieces.map(([name, kind, c0, c1]) => {
+    const g = new THREE.Group();
+    g.add(halfMesh(kind, c0, false));
+    g.add(halfMesh(kind, c1, true));
+    scene.add(g);
+    return { name, kind, group: g, poses: [] };
+  });
+  // Each piece's poses, at the samples where it moved
+  S.forEach((s, k) => { for (const p of s[18]) pieces[p[0]].poses.push([k, p]); });
+  function poseAt(list, k) {
+    let lo = 0, hi = list.length - 1;
+    if (hi < 0 || list[0][0] > k) return null;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (list[mid][0] <= k) lo = mid; else hi = mid - 1; }
+    return list[lo][1];
+  }
+
+  // The robot: its boxes from sim3d/model/robot.xml (the frame on the robot's body, the claw on the lift)
+  const robot = new THREE.Group(), carriage = new THREE.Group();
+  robot.add(carriage);
+  scene.add(robot);
+  for (const g of SIM.robot) {
+    const geometry = g.type === 'sphere' ? new THREE.SphereGeometry(g.size[0], 20, 12) : new THREE.BoxGeometry(2 * g.size[0], 2 * g.size[1], 2 * g.size[2]);
+    const mesh = new THREE.Mesh(geometry, mat(g.type === 'sphere' ? 0x202227 : 0xc0392b, g.type === 'sphere' ? undefined : 0.85));
+    mesh.position.set(...g.pos);
+    (g.body === 1 ? carriage : robot).add(mesh);
+  }
+  const arrow = new THREE.Mesh(new THREE.ConeGeometry(1.2, 3, 16), mat(0xffffff));
+  arrow.rotation.x = -Math.PI / 2;
+  arrow.position.set(0, 9, 2.5);
+  robot.add(arrow);
+
+  // Paths on the floor: where it went, where RW thought
+  function pathLine(xi, yi, colour) {
+    const pts = new Float32Array(S.length * 3);
+    S.forEach((s, k) => { pts[3 * k] = s[xi]; pts[3 * k + 1] = s[yi]; pts[3 * k + 2] = 0.05; });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pts, 3));
+    const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: colour }));
+    scene.add(line);
+    return line;
+  }
+  const truePath = pathLine(1, 2, css('--true')), beliefPath = pathLine(11, 12, css('--belief'));
+  const ghost = new THREE.Mesh(new THREE.BoxGeometry(12.28, 14.78, 0.1), new THREE.MeshBasicMaterial({ color: css('--belief'), transparent: true, opacity: 0.35, depthWrite: false }));
+  scene.add(ghost);
+
+  // ---- Camera: turn, zoom and move around a point ----
+  const view = { target: new THREE.Vector3(S[0][1], S[0][2], 4), dist: 70, yaw: -Math.PI / 2 + 0.5, pitch: 0.75 };
+  const cameraSelect = document.getElementById('camera');
+  function setTop() { view.target.set(0, 0, 0); view.dist = 230; view.pitch = 1.5; view.yaw = -Math.PI / 2; }
+  cameraSelect.addEventListener('change', () => { if (cameraSelect.value === 'top') setTop(); else if (cameraSelect.value === 'follow') { view.dist = 70; view.pitch = 0.75; } draw(); });
+  let drag = null;
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  canvas.addEventListener('pointerdown', e => { drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2 }; canvas.setPointerCapture(e.pointerId); canvas.style.cursor = 'grabbing'; });
+  canvas.addEventListener('pointerup', () => { drag = null; canvas.style.cursor = 'grab'; });
+  canvas.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    drag.x = e.clientX; drag.y = e.clientY;
+    if (drag.pan) {
+      if (cameraSelect.value !== 'free') cameraSelect.value = 'free';
+      const s = view.dist / 500;
+      view.target.x -= (Math.cos(view.yaw + Math.PI / 2) * dx - Math.cos(view.yaw) * dy) * s;
+      view.target.y -= (Math.sin(view.yaw + Math.PI / 2) * dx - Math.sin(view.yaw) * dy) * s;
+    } else {
+      if (cameraSelect.value === 'top') cameraSelect.value = 'free';
+      view.yaw -= dx * 0.008;
+      view.pitch = Math.min(1.55, Math.max(0.05, view.pitch + dy * 0.008));
+    }
+    draw();
+  });
+  canvas.addEventListener('wheel', e => { e.preventDefault(); view.dist = Math.min(400, Math.max(12, view.dist * Math.exp(e.deltaY * 0.001))); draw(); }, { passive: false });
+
+  // ---- Playback ----
+  const slider = document.getElementById('time'), clock = document.getElementById('clock'), playButton = document.getElementById('play');
+  slider.max = S.length - 1;
+  let k = 0, playing = false, lastFrame = 0, playTime = 0;
+  const fmt = (v, n = 2) => v.toFixed(n);
+  const heading = q => { const [w, x, y, z] = q; const fx = 2 * (x * y - w * z), fy = 1 - 2 * (x * x + z * z); return (Math.atan2(fx, fy) * 180 / Math.PI + 360) % 360; };
+
+  const events = (SIM.events || []).map(text => ({ text, t: parseFloat(text) }));
+  const eventList = document.getElementById('events');
+  if (!events.length) eventList.innerHTML = '<span class="note">The claw took nothing and the toggle wasn\'t flipped.</span>';
+  const eventButtons = events.map(ev => {
+    const b = document.createElement('button');
+    b.textContent = ev.text.trim();
+    if (/NOT at the toggle|too low|not over a goal/.test(ev.text)) b.classList.add('warn');
+    b.addEventListener('click', () => { if (isFinite(ev.t)) { k = indexAt(ev.t); playTime = S[k][0]; draw(); } });
+    eventList.appendChild(b);
+    return b;
+  });
+  function indexAt(t) { let lo = 0, hi = S.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (S[mid][0] <= t) lo = mid; else hi = mid - 1; } return lo; }
+
+  const goalsBox = document.getElementById('goals');
+  for (const g of SIM.goals) {
+    const shown = Object.entries(g.shown).map(([c, n]) => n + ' ' + c).join(', ');
+    goalsBox.insertAdjacentHTML('beforeend', '<span class="k">' + g.name + '</span><span>' + (shown || '—') + '</span>');
+  }
+  document.getElementById('estimates').innerHTML =
+    '<span class="k">Lift</span><span>' + SIM.liftInPerDeg + ' in per motor degree</span>' +
+    '<span class="k">Wheel grip</span><span>' + SIM.grip + ' forward, ' + SIM.sideGrip + ' sideways</span>' +
+    '<span class="k">Lift at 0 V</span><span>' + (SIM.liftIdle === 'holds' ? 'holds (SIM3D_LIFT_IDLE=hold)' : 'sinks: up to ' + SIM.liftSag.toFixed(2) + ' in in this run') + '</span>' +
+    '<span class="k">Robot</span><span>15 lb (6.8 kg)</span>' +
+    '<span class="k">Field</span><span>' + (SIM.realistic ? 'sensor noise, IMU drift' : 'ideal sensors') + '</span>';
+
+  function draw() {
+    const s = S[k];
+    robot.position.set(s[1], s[2], s[3]);
+    robot.quaternion.set(s[5], s[6], s[7], s[4]);
+    carriage.position.set(0, 0, s[8]);
+    for (const p of pieces) {
+      const pose = poseAt(p.poses, k);
+      if (!pose) continue;
+      p.group.position.set(pose[1], pose[2], pose[3]);
+      p.group.quaternion.set(pose[5], pose[6], pose[7], pose[4]);
+    }
+    truePath.geometry.setDrawRange(0, k + 1);
+    beliefPath.geometry.setDrawRange(0, k + 1);
+    ghost.position.set(s[11], s[12], 0.08);
+    ghost.rotation.z = -s[13] * Math.PI / 180;
+    if (cameraSelect.value === 'follow') view.target.set(s[1], s[2], 4);
+    camera.position.set(view.target.x + view.dist * Math.cos(view.pitch) * Math.cos(view.yaw),
+                        view.target.y + view.dist * Math.cos(view.pitch) * Math.sin(view.yaw),
+                        view.target.z + view.dist * Math.sin(view.pitch));
+    camera.lookAt(view.target);
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    if (canvas.width !== Math.round(w * renderer.getPixelRatio()) || canvas.height !== Math.round(h * renderer.getPixelRatio())) {
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    }
+    renderer.render(scene, camera);
+
+    slider.value = k;
+    clock.textContent = fmt(s[0]) + ' / ' + fmt(S[S.length - 1][0]) + ' s';
+    const err = Math.hypot(s[11] - s[1], s[12] - s[2]);
+    const held = s[10] >= 0 ? SIM.pieces[s[10]] : null;
+    document.getElementById('now').innerHTML =
+      '<span class="k">Robot</span><span>' + fmt(s[1]) + ', ' + fmt(s[2]) + ' · ' + fmt(heading(s.slice(4, 8)), 1) + '°</span>' +
+      '<span class="k">RW thought</span><span>' + fmt(s[11]) + ', ' + fmt(s[12]) + ' · ' + fmt((s[13] % 360 + 360) % 360, 1) + '°</span>' +
+      '<span class="k">Off by</span><span class="' + (err > 2 ? 'warn' : 'good') + '">' + fmt(err) + ' in</span>' +
+      '<span class="k">Lift</span><span>' + fmt(s[8]) + ' in up (' + fmt(s[8] / SIM.liftInPerDeg, 0) + ' motor deg)</span>' +
+      '<span class="k">Claw</span><span>' + (s[9] > 0.02 ? Math.round(s[9] * 100) + '% open' : 'shut') + (held ? ', holding ' + held[0] + ' (' + (held[1] === 'pin' ? held[2] + '-' + held[3] + ' pin' : 'cup') + ')' : '') + '</span>';
+    events.forEach((ev, i) => eventButtons[i].classList.toggle('past', ev.t <= s[0]));
+  }
+
+  function frame(now) {
+    if (!playing) return;
+    const dt = Math.min(0.1, (now - lastFrame) / 1000);
+    lastFrame = now;
+    playTime += dt * parseFloat(document.getElementById('speed').value);
+    k = indexAt(playTime);
+    if (k >= S.length - 1) { k = S.length - 1; playing = false; playButton.textContent = 'Play'; }
+    draw();
+    if (playing) requestAnimationFrame(frame);
+  }
+  playButton.addEventListener('click', () => {
+    playing = !playing;
+    playButton.textContent = playing ? 'Pause' : 'Play';
+    if (playing) { if (k >= S.length - 1) k = 0; playTime = S[k][0]; lastFrame = performance.now(); requestAnimationFrame(frame); }
+  });
+  slider.addEventListener('input', () => { k = parseInt(slider.value, 10); playTime = S[k][0]; draw(); });
+  document.addEventListener('keydown', e => {
+    if (e.target.tagName === 'SELECT') return;
+    if (e.key === ' ') { e.preventDefault(); playButton.click(); }
+    if (e.key === 'ArrowRight') { k = Math.min(S.length - 1, k + 10); playTime = S[k][0]; draw(); }
+    if (e.key === 'ArrowLeft') { k = Math.max(0, k - 10); playTime = S[k][0]; draw(); }
+  });
+  window.addEventListener('resize', draw);
+  // A moment and a camera from the address, e.g. Red-Left-4.html#t=2.4&camera=top
+  const asked = new URLSearchParams(location.hash.slice(1));
+  if (asked.has('camera') && [...cameraSelect.options].some(o => o.value === asked.get('camera'))) {
+    cameraSelect.value = asked.get('camera');
+    if (cameraSelect.value === 'top') setTop();
+  }
+  if (asked.has('t')) { k = indexAt(parseFloat(asked.get('t')) || 0); playTime = S[k][0]; }
+  draw();
+})();
+</script>
+</body>
+</html>

@@ -84,6 +84,11 @@ picker.
         about 350, a pull of about 0.9 times the robot's weight.
       - Lowering it costs time: at 120, Solo AWP ended at 15.1 s in the
         simulator, too late.
+      - **Sideways too**, for the 3D simulator: cord round the middle of one
+        side rail, about 1 in up, and pull straight out to the side, slowly. The
+        omni wheels' rollers turn: read the force once it rolls steadily.
+        Sideways grip = that force / weight. The 3D simulator guesses 0.2
+        (`SIM3D_SIDE_GRIP`, `sim3d/README.md`).
 - [ ] **`Test: turn`** (13 s, use Programming Skills mode) and **`Test: drive`**
       (8 s). Each prints how far off a move ended, its overshoot and its settle
       time. Change `turn_kp` / `turn_kd`, then `distance_kp` / `distance_kd`, in
@@ -103,6 +108,15 @@ picker.
       - `LIFT_ALLIANCE_GOAL`: claw over an empty red goal
       - `LIFT_NEUTRAL_GOAL`: claw over a black goal with its starting yellow pin
       - `LIFT_PER_PIECE`: how much higher for each piece already stacked
+      - For the 3D simulator: the claw's height off the tiles at two "Lift"
+        readings far apart. Inches / degrees is `SIM3D_LIFT_IN_PER_DEG`
+        (`sim3d/README.md`; 0.0131 is a guess from the CAD).
+- [ ] **Does the lift hold?** With a Cup+Pin in the claw, raise it with R1 to the
+      black-goal height and let go. If it sinks at all, the autons will drop
+      pieces short: `src/sub/lift.cpp` sends `lift.move(0)` once the lift is
+      there, and PROS's documentation says a voltage command doesn't use the
+      motors' HOLD brake mode. Then it needs `lift.brake()` when the power is 0.
+      In the 3D simulator the lift sinks 0.7 to 3 in during a route.
 - [ ] **Lift speed:** time it from the bottom to the third-piece height with a
       piece in the claw. Degrees per second into `LIFT_SPEED_DPS` in
       `src/auton/auton.hpp` (1100). If the lift bounces when it arrives, lower
@@ -179,12 +193,19 @@ behind the robot, looking toward the claw.
 
 Run each one 3 to 5 times, mark where the robot stops with tape, and read the
 terminal. The simulator has no real pieces, rollers or other robots, so these
-runs are the first test of every grab.
+runs are the first test of every grab. (The 3D simulator, `sim3d/`, has the
+pieces, but its claw is a rule, not real rollers.)
 
 - [ ] **Red Left 4, slowly first:** set `TOP_SPEED` in `src/auton/auton.hpp` to
       25 (it still fits in 15 s), then raise it in steps until grabs start
       missing, and go back one step. Place the robot square: over all 12 routes in
       the simulator, 1 degree off spoiled 1 run in 6, and 2 degrees 2 in 3.
+      At full speed, watch the first bend into the red goal: does the robot slide
+      wide of it? Tape where the preload lands. The 3D simulator can't tell yet
+      whether omni wheels slide about 7 in wide there or hardly at all (its two
+      sideways models, `sim3d/README.md`); this run decides. In the 3D simulator,
+      lowering `path_max_lateral_accel` didn't help: a turn made while moving
+      slides about 4 in per radian at any speed. A turn on the spot doesn't slide.
 - [ ] **Red Left 5.** Watch the stop after the Midfield Cup+Pin, at the partner's
       quadrant.
 - [ ] **Red Solo AWP**, once Left 4 works. It ends at 14.7 s of the 15, so it

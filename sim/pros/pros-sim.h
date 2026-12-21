@@ -254,7 +254,7 @@ class Motor {
   }
   double get_actual_velocity(uint8_t index = 0) const { (void)index; return rwsim::motorRpm(sim_); }
   double get_temperature(uint8_t index = 0) const { (void)index; return 30; }
-  int32_t get_current_draw(uint8_t index = 0) const { (void)index; return 500; }
+  int32_t get_current_draw(uint8_t index = 0) const { (void)index; return (int32_t)std::lround(rwsim::motorCurrentMa(sim_)); }
   int32_t get_voltage(uint8_t index = 0) const { (void)index; return 12000; }
   double get_power(uint8_t index = 0) const { (void)index; return 0; }
   double get_torque(uint8_t index = 0) const { (void)index; return 0; }
@@ -335,7 +335,7 @@ class MotorGroup {
   }
   double get_temperature(uint8_t index = 0) const { (void)index; return 30; }
   std::vector<double> get_temperature_all() const { return std::vector<double>(ports_.size(), 30); }  // 901E: our temperature screen uses it
-  int32_t get_current_draw(uint8_t index = 0) const { (void)index; return 500; }
+  int32_t get_current_draw(uint8_t index = 0) const { return index < sims_.size() ? (int32_t)std::lround(rwsim::motorCurrentMa(sims_[index])) : 500; }
   int32_t get_voltage(uint8_t index = 0) const { (void)index; return 12000; }
   int32_t is_over_temp(uint8_t index = 0) const { (void)index; return 0; }
   int8_t get_port(uint8_t index = 0) const { return index < ports_.size() ? ports_[index] : 0; }
