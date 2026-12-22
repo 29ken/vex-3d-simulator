@@ -250,7 +250,14 @@ void stepDriveAny(double dt) {
       mjtNum vel[6];
       mj_objectVelocity(m, d, mjOBJ_GEOM, w.geom, vel, 0);
       double vside = vel[3] * right[0] + vel[4] * right[1];
-      double Fs = side_model_2d ? 0 : -(w.full ? GRIP : SIDE_GRIP) * w.load * std::tanh(vside / SLIP_SPEED);
+      // A traction wheel grips sideways at its own contact; omni wheels' drag goes to stepSide() unless SIM3D_SIDE_MODEL=wheels
+      double Fs = 0;
+      if (w.full) Fs = -GRIP * w.load * std::tanh(vside / SLIP_SPEED);
+      else if (side_model_wheels) Fs = -SIDE_GRIP * w.load * std::tanh(vside / SLIP_SPEED);
+      else {
+        omni_geoms.push_back(w.geom);
+        omni_load += w.load;
+      }
       double f[2] = {push * fwd[0] + Fs * right[0], push * fwd[1] + Fs * right[1]};
       const mjtNum* p = d->geom_xpos + 3 * w.geom;
       double r[3] = {p[0] - com[0], p[1] - com[1], p[2] - w.radius - com[2]};

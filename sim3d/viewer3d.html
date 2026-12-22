@@ -9,13 +9,13 @@
 <style>
   :root {
     --bg: #f5f6f8; --panel: #ffffff; --text: #1c2230; --muted: #5f6878; --line: #d8dde6; --tile: #e8ebf0;
-    --true: #1f6feb; --belief: #d9480f; --good: #2b8a3e; --warn: #c92a2a;
+    --true: #1f6feb; --belief: #d9480f; --plan: #2f9e44; --good: #2b8a3e; --warn: #c92a2a;
     --scene: #dfe3ea; --floor: #c9ced8; --floor-line: #b3bac6; --ground: #c4c8cf;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #11141a; --panel: #1a1f28; --text: #e5e8ee; --muted: #98a1b0; --line: #2b3240; --tile: #1f252f;
-      --true: #5ea8ff; --belief: #ff8a4c; --good: #63d47a; --warn: #ff6b6b;
+      --true: #5ea8ff; --belief: #ff8a4c; --plan: #69db7c; --good: #63d47a; --warn: #ff6b6b;
       --scene: #151920; --floor: #2a303b; --floor-line: #3a4250; --ground: #20252e;
     }
   }
@@ -44,6 +44,8 @@
   .note { color: var(--muted); font-size: 12px; }
   .empty { padding: 40px 16px; text-align: center; color: var(--muted); }
   .swatch { width: 22px; height: 0; border-top: 3px solid; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .swatch.dotted { border-top-style: dotted; }
+  .hint label { cursor: pointer; }
   .chip { width: 10px; height: 10px; border-radius: 2px; display: inline-block; vertical-align: -1px; margin-right: 5px; border: 1px solid var(--line); }
 </style>
 </head>
@@ -69,7 +71,7 @@ const SIM = /*SIM3D_DATA*/null;
     <div class="hint">
       <span>Drag to turn · scroll to zoom · shift-drag or right-drag to move</span>
       <span>Camera: <select id="camera" aria-label="Camera"><option value="follow">Follow the robot</option><option value="top">From above</option><option value="free">Free</option></select></span>
-      <span><i class="swatch" style="border-color:var(--true)"></i>where it went <span id="belief-key"><i class="swatch" style="border-color:var(--belief);margin-left:8px"></i>where RW thought</span></span>
+      <span><span id="plan-key"><i class="swatch" style="border-color:var(--plan)"></i>the route as planned </span><i class="swatch dotted" style="border-color:var(--true);margin-left:8px"></i>where it really went <label id="belief-key"><input type="checkbox" id="show-belief" style="margin-left:8px"> <i class="swatch" style="border-color:var(--belief)"></i>where RW thought</label></span>
       <span id="robot-note"></span>
     </div>
   </section>
@@ -499,23 +501,37 @@ const SIM = /*SIM3D_DATA*/null;
               : 'This browser can\'t unpack the robot\'s CAD drawing: boxes instead');
   }
 
-  // Paths on the floor: where it went, where RW thought
-  function pathLine(xi, yi, colour) {
-    const pts = new Float32Array(S.length * 3);
-    S.forEach((s, k) => { pts[3 * k] = s[xi]; pts[3 * k + 1] = s[yi]; pts[3 * k + 2] = 0.05; });
+  // Paths on the floor. The route as planned (solid, all of it from the start: sim/plan.h), where the robot really
+  // went (dotted, up to now), and where RW thought it was (only when its box is ticked)
+  function pathLine(xs, ys, z, material) {
+    const pts = new Float32Array(xs.length * 3);
+    xs.forEach((x, k) => { pts[3 * k] = x; pts[3 * k + 1] = ys[k]; pts[3 * k + 2] = z; });
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pts, 3));
-    const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: colour }));
+    const line = new THREE.Line(g, material);
     scene.add(line);
     return line;
   }
-  const truePath = pathLine(1, 2, css('--true')), beliefPath = pathLine(11, 12, css('--belief'));
+  const plan = SIM.plan || [];
+  if (plan.length > 1) {
+    pathLine(plan.map(p => p[1]), plan.map(p => p[2]), 0.05, new THREE.LineBasicMaterial({ color: css('--plan') }));
+    const corners = new THREE.BufferGeometry();
+    corners.setAttribute('position', new THREE.Float32BufferAttribute(plan.flatMap(p => [p[1], p[2], 0.05]), 3));
+    scene.add(new THREE.Points(corners, new THREE.PointsMaterial({ color: css('--plan'), size: 4, sizeAttenuation: false })));
+  } else {
+    document.getElementById('plan-key').hidden = true;
+  }
+  const truePath = pathLine(S.map(s => s[1]), S.map(s => s[2]), 0.07,
+                            new THREE.LineDashedMaterial({ color: css('--true'), dashSize: 0.5, gapSize: 0.5 }));
+  truePath.computeLineDistances();
+  const beliefPath = pathLine(S.map(s => s[11]), S.map(s => s[12]), 0.06, new THREE.LineBasicMaterial({ color: css('--belief') }));
   const ghost = new THREE.Mesh(new THREE.BoxGeometry(12.28, 14.78, 0.1), new THREE.MeshBasicMaterial({ color: css('--belief'), transparent: true, opacity: 0.35, depthWrite: false }));
   scene.add(ghost);
-  if (SIM.believes === false) {
-    beliefPath.visible = ghost.visible = false;
-    document.getElementById('belief-key').hidden = true;
-  }
+  const showBelief = document.getElementById('show-belief');
+  const beliefShown = () => { beliefPath.visible = ghost.visible = SIM.believes !== false && showBelief.checked; };
+  showBelief.addEventListener('change', () => { beliefShown(); draw(); });
+  beliefShown();
+  if (SIM.believes === false) document.getElementById('belief-key').hidden = true;
 
   // Solid blocks put on the field (sim3d/tools/field.py)
   for (const [x, y, z, w, l, h, turn] of SIM.blocks || []) {

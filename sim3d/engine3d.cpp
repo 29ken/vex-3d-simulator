@@ -27,6 +27,7 @@
 // engine with its mechanisms read from its model folder: any-robot.h.
 #include "sim-hooks.h"
 #include "sim-engine.h"
+#include "plan.h"  // the route as planned, for the replay
 #ifndef SIM3D_ANY_ROBOT
 #include "config.hpp"  // V4's motor ports and lift heights
 #endif
@@ -79,15 +80,21 @@ double LIFT_IN_PER_DEG = 0.0131;
 const int LIFT_STAGES = 3;
 // Wheel grip on the tiles: forward, the pull test's pull / weight (TODO.md); sideways, an omni wheel's rollers.
 double GRIP = 0.9;
-// Sideways, an omni wheel rolls on its rollers: what holds it back is their bearings' and the foam's drag, about
-// the same at any speed (SIDE_GRIP x its share of the weight). In a turn the front wheels roll sideways one way
-// and the back ones the other, so their drag cancels and the robot slides outward until its middle moves
-// sideways faster than the wheels swing (half the wheelbase x the turn rate). The drive's encoders can't see it.
-// SIM3D_SIDE_MODEL=2d instead pushes back in proportion to the sideways speed, the 2D simulator's skid
-// (lateral_skid 0.012 in sim/drive-model.h): to compare the two simulators, or if the robot turns out to drift
-// that little.
+// Sideways, an omni wheel rolls on its rollers: what holds the robot back is their bearings' and the foam's drag,
+// up to SIDE_GRIP x the weight on the omni wheels. It holds back the drive's middle sliding sideways, not the
+// robot's turning: so it holds the robot in a curve as long as the curve needs less than SIDE_GRIP g sideways
+// (speed x turn rate), and past that the robot slides out. Slow curves don't drift; fast ones do. The drive's
+// encoders can't see a slide.
+// SIM3D_SIDE_MODEL=wheels: the drag at each wheel on its own (before 2026-12-23). In a turn the front wheels roll
+// sideways one way and the back ones the other, so their drags cancel and the robot slid about 4 in for every
+// radian it turned while moving, at any speed, which the real robots don't (901E's drive team, 2026-12-23).
+// SIM3D_SIDE_MODEL=2d: a push in proportion to the sideways speed, the 2D simulator's skid (lateral_skid 0.012
+// in sim/drive-model.h), to compare the two simulators.
 double SIDE_GRIP = 0.2;
-bool side_model_2d = false;
+bool side_model_2d = false, side_model_wheels = false;
+// The omni wheels this step (the side model's): their geoms and the weight on them
+std::vector<int> omni_geoms;
+double omni_load = 0;
 // The lift with 0 V on its motors. lift.cpp sends lift.move(0) once the lift is where it should be, and PROS's
 // docs say a voltage command doesn't use the motor's brake mode (HOLD): so here the motors only brake, the way a
 // motor's windings drag when shorted, and the lift sinks under its own weight. SIM3D_LIFT_IDLE=hold instead holds
@@ -480,7 +487,9 @@ void stepDrive(double dt) {
       mjtNum vel[6];
       mj_objectVelocity(m, d, mjOBJ_GEOM, wheel_geom[g], vel, 0);
       double vside = vel[3] * right[0] + vel[4] * right[1];
-      double Fs = side_model_2d ? 0 : -SIDE_GRIP * wheel_load[g] * std::tanh(vside / SLIP_SPEED);
+      double Fs = side_model_wheels ? -SIDE_GRIP * wheel_load[g] * std::tanh(vside / SLIP_SPEED) : 0;
+      omni_geoms.push_back(wheel_geom[g]);
+      omni_load += wheel_load[g];
       double f[3] = {F[j] * fwd[0] + Fs * right[0], F[j] * fwd[1] + Fs * right[1], 0};
       const mjtNum* p = d->geom_xpos + 3 * wheel_geom[g];
       double r[3] = {p[0] - com[0], p[1] - com[1], p[2] - WHEEL_RADIUS - com[2]};
@@ -499,21 +508,24 @@ void stepDrive(double dt) {
   }
 }
 
-// SIM3D_SIDE_MODEL=2d: the 2D simulator's skid, a push at the middle of the drive wheels against their sideways
-// speed, so that in a steady turn they slide SKID_2D x speed x turn rate sideways (and nothing holds back its
-// turning). The robot's centre of mass is 1.61 in behind that point: a push there moved the wheels in every turn.
-void stepSkid2d() {
-  if (!side_model_2d) return;
+// The omni wheels' sideways drag, pushing at the middle of the omni wheels against its sideways speed (the side
+// model, above): the drive's middle, not the centre of mass, which is 1.61 in behind it on V4 (a push there moved
+// the wheels in every turn). SIM3D_SIDE_MODEL=2d: the 2D simulator's skid, in proportion to that speed, so that in a
+// steady turn the wheels slide SKID_2D x speed x turn rate sideways.
+void stepSide() {
+  if (side_model_wheels || omni_geoms.empty()) return;
   mjtNum vel[6];
   const mjtNum* R = d->xmat + 9 * robot_body;
   double right[2] = {R[0], R[3]}, n = std::hypot(right[0], right[1]);
   double vside = 0, at[2] = {0, 0};  // the wheels' middle: its sideways speed and where it is
-  for (int g = 0; g < 4; g++) {
-    mj_objectVelocity(m, d, mjOBJ_GEOM, wheel_geom[g], vel, 0);
-    vside += (vel[3] * right[0] + vel[4] * right[1]) / n / 4;
-    for (int i = 0; i < 2; i++) at[i] += d->geom_xpos[3 * wheel_geom[g] + i] / 4;
+  const double count = (double)omni_geoms.size();
+  for (int g : omni_geoms) {
+    mj_objectVelocity(m, d, mjOBJ_GEOM, g, vel, 0);
+    vside += (vel[3] * right[0] + vel[4] * right[1]) / n / count;
+    for (int i = 0; i < 2; i++) at[i] += d->geom_xpos[3 * g + i] / count;
   }
-  double F = -m->body_subtreemass[robot_body] / SKID_2D * vside;
+  double F = side_model_2d ? -m->body_subtreemass[robot_body] / SKID_2D * vside
+                           : -SIDE_GRIP * omni_load * std::tanh(vside / SLIP_SPEED);
   double f[2] = {F * right[0] / n, F * right[1] / n};
   const mjtNum* com = d->xipos + 3 * robot_body;
   mjtNum* xfrc = d->xfrc_applied + 6 * robot_body;
@@ -836,8 +848,10 @@ void stepSensors() {
 
 void physicsStep() {
   const double dt = m->opt.timestep;
+  omni_geoms.clear();
+  omni_load = 0;
   if (any_robot) stepDriveAny(dt); else stepDrive(dt);
-  stepSkid2d();
+  stepSide();
   stepMechanisms();
   // Motors with nothing simulated behind them: speed follows the command
   for (auto& entry : motors()) {
@@ -1522,6 +1536,7 @@ void setup(const RobotSetup& robot_setup, const WorldSetup& world_setup, const B
   lift_idle_hold = lift_idle && std::strcmp(lift_idle, "hold") == 0;
   const char* side_model = std::getenv("SIM3D_SIDE_MODEL");
   side_model_2d = side_model && std::strcmp(side_model, "2d") == 0;
+  side_model_wheels = side_model && std::strcmp(side_model, "wheels") == 0;
   trace_every = envOr("SIM3D_TRACE", 0);
   PAWL_DEG = setting("SIM3D_PAWL_DEG", PAWL_DEG);
   FLAP_PARK_DEG = setting("SIM3D_FLAP_PARK_DEG", FLAP_PARK_DEG);
@@ -1839,7 +1854,7 @@ std::string scoreReport(std::ostringstream& json) {
   for (char c : run_name) { if (c == '"' || c == '\\') data << '\\'; data << c; }
   data << "\",\"reason\":\"" << reason << "\",\"limit\":" << fmt(world.time_limit_s)
        << ",\"autonStart\":" << fmt(record_start / 1000.0) << ",\"realistic\":" << (world.realistic ? "true" : "false")
-       << ",\"liftInPerDeg\":" << (any_robot && any_string < 0 ? 0 : LIFT_IN_PER_DEG) << ",\"grip\":" << GRIP << ",\"sideGrip\":" << (side_model_2d ? std::string("\"2D simulator's skid\"") : fmt(SIDE_GRIP))
+       << ",\"liftInPerDeg\":" << (any_robot && any_string < 0 ? 0 : LIFT_IN_PER_DEG) << ",\"grip\":" << GRIP << ",\"sideGrip\":" << (side_model_2d ? std::string("\"2D simulator's skid\"") : side_model_wheels ? "\"" + fmt(SIDE_GRIP) + " at each wheel\"" : fmt(SIDE_GRIP))
        << ",\"liftIdle\":\"" << (lift_idle_hold ? "holds" : "sinks") << "\",\"liftSag\":" << fmt(lift_sag_most)
        << ",\"maxError\":" << fmt(max_error) << ",\"endError\":" << fmt(end_error)
        << ",\"pieces\":[";
@@ -1939,6 +1954,18 @@ std::string scoreReport(std::ostringstream& json) {
     for (size_t k = 0; k < s.ch.size(); k++) data << (k ? "," : "") << fmt3(s.ch[k]);
     data << "],[" << s.mov << "]]";
   }
+  // The route as planned (sim/plan.h), in the field's coordinates as RW's position is: [time s, x, y, 1 if it starts]
+  data << "],\"plan\":[";
+  {
+    rwsim::Plan& plan = rwsim::plan();
+    std::lock_guard<std::mutex> g(plan.lock);
+    double turn = frame_turn_deg * PI / 180.0;
+    for (size_t i = 0; i < plan.points.size(); i++) {
+      const rwsim::PlanPoint& q = plan.points[i];
+      data << (i ? "," : "") << "[" << fmt(q.t_ms / 1000.0) << "," << fmt3(frame_x + q.x * std::cos(turn) + q.y * std::sin(turn))
+           << "," << fmt3(frame_y - q.x * std::sin(turn) + q.y * std::cos(turn)) << "," << (q.start ? 1 : 0) << "]";
+    }
+  }
   data << "]}";
 
   bool wrote = false;
@@ -2026,7 +2053,7 @@ std::string scoreReport(std::ostringstream& json) {
     std::printf("  The lift sank up to %.2f in (at %.2f s) while the code sent its motors 0 V (SIM3D_LIFT_IDLE: sim3d/README.md)\n", lift_sag_most, lift_sag_at / 1000);
   std::printf("  On the goals at the end:\n%s", score.c_str());
   std::printf("%s", toggle_text.str().c_str());
-  std::string sideways = side_model_2d ? std::string("sideways the 2D simulator's skid") : fmt(SIDE_GRIP) + " sideways";
+  std::string sideways = side_model_2d ? std::string("sideways the 2D simulator's skid") : fmt(SIDE_GRIP) + (side_model_wheels ? " sideways at each wheel" : " sideways");
   if (any_robot)
     std::printf("  ESTIMATES used: %sgrip %.2f forward and %s, frictions as V4's (sim3d/README.md)\n",
                 any_string >= 0 ? ("lift " + fmt4(LIFT_IN_PER_DEG) + " in per motor degree, ").c_str() : "", GRIP, sideways.c_str());

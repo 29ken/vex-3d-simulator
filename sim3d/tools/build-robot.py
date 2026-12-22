@@ -756,6 +756,11 @@ def write_xml(path, shapes, mass, spin, notes, totals, flaps):
                 lo, hi = s[3]
                 cls = "flap" if s[0] == "flap" else "frame"
                 w(f'{ind}<geom name="{s[5]}" class="{cls}" type="box" pos="{vec((lo + hi) / 2)}" size="{vec((hi - lo) / 2)}"/>')
+            elif s[5] == "carriage_distance":
+                # The front distance sensor: 0.1 in ahead of the backstop in the CAD, behind its window. Its corner caught a
+                # Cup's rim as the claw let go, and flipped the Cup and Pin forward; the real ones drop straight down
+                # (901E, 2026-12-23), so it touches nothing. Drawn, and its beam still starts there.
+                w(f'{ind}<geom name="{s[5]}" class="frame" type="mesh" mesh="robot_{s[5]}" contype="0" conaffinity="0"/>')
             else:
                 w(f'{ind}<geom name="{s[5]}" class="frame" type="mesh" mesh="robot_{s[5]}"/>')
 

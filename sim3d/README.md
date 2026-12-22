@@ -73,7 +73,11 @@ It prints RW's log as usual, then:
 - **The toggles:** the colour on top of each, how far it turned and lifted, and whether it is seated.
 - **The lift sank:** how far the lift came down while the code had it at 0 V (see below).
 - **The auton's own start:** RW's pose as the auton began.
-- The **replay**: `sim3d/out/<auton>.html`. Open it in a browser. Drag to turn, scroll to zoom, shift-drag to
+- The **replay**: `sim3d/out/<auton>.html`. On the floor, a solid green line is the route as planned, the whole of it
+  from the start, and a dotted blue line is where the robot really went, up to now. The plan is the route's moves as
+  written (`sim/plan.h`): each `moveToPoint`, `turnToPoint` and path goes to its target on the field, each `driveTo`,
+  curve and turn goes on from where the last move was told to end, and moves made with plain volts are left out.
+  Where RW thought the robot was (orange) shows only with its box ticked. Open it in a browser. Drag to turn, scroll to zoom, shift-drag to
   move. Click a line under "What happened" to jump there. Add `#t=5.3&camera=top` to the address to open at
   5.3 s, seen from above, or `#t=5.3&at=-70,0,13&dist=40&turn=270&tilt=20` to look at one spot (`at`: x, y, z on the
   field; `turn`: the heading it looks along; `tilt`: degrees down). Times are the program's clock, the same as the route's own log: the auton starts about
@@ -110,7 +114,7 @@ Set before the command, e.g. `SIM3D_SIDE_GRIP=0.3 sh sim3d/run-all.sh`:
 | `SIM3D_LIFT_IN_PER_DEG` | 0.0131 | Inches the claw rises per lift motor degree (sets the string's drum) |
 | `SIM3D_GRIP` | 0.9 | Wheels' grip forward (the pull test in `TODO.md`) |
 | `SIM3D_SIDE_GRIP` | 0.2 | Omni wheels' drag sideways, as a fraction of the weight |
-| `SIM3D_SIDE_MODEL=2d` | off | Sideways, the 2D simulator's small skid instead (see below) |
+| `SIM3D_SIDE_MODEL` | off | `wheels`: the omni wheels' sideways drag at each wheel, as before 2026-12-23 (slides wide in every curve); `2d`: the 2D simulator's small skid (see below) |
 | `SIM3D_LIFT_IDLE=hold` | off | The lift holds its height at 0 V instead of sinking (see below) |
 | `SIM3D_CLAW_DRAG` | 0.06 | N·m: the pivot shafts' drag in the arms' bearings, which swings the arms shut |
 | `SIM3D_WHEEL_STIFF` | 7 | Pounds per inch: how hard the claw's flex wheels are to squash |
@@ -139,15 +143,15 @@ Set before the command, e.g. `SIM3D_SIDE_GRIP=0.3 sh sim3d/run-all.sh`:
   0.4 V of friction, as in the 2D simulator. Each side's wheels grip the tiles up to `SIM3D_GRIP` times their
   share of the weight and slip past that. The share changes as the robot speeds up, brakes or turns. The encoders
   count the wheels' turns, so slip and slides fool RW's odometry the way they would on the robot.
-- **Omni wheels sideways:** the rollers roll, so what holds the robot sideways is only their drag,
-  `SIM3D_SIDE_GRIP`. Here that drag is the same at any sideways speed, like the rollers' bearing friction. Then in a
-  turn made while moving, the front wheels roll sideways one way and the back wheels the other, so their drag
-  cancels, and the robot slides outward until its middle moves sideways faster than the wheels swing. That is about
-  4 in for each radian it turns (half the 8.5 in wheelbase), at any speed; a turn on the spot doesn't slide. The
-  drive encoders can't see it, and there is no sideways tracking wheel: only the MCL can notice. If instead the drag
-  grows with sideways speed, the robot curves with only a small skid: that is the 2D simulator's model
-  (`lateral_skid`), `SIM3D_SIDE_MODEL=2d` here. **Which one the robot is closer to is one of this simulator's
-  biggest unknowns.** The first bend of Red Left 4 at full speed shows it (`TODO.md`, section 6).
+- **Omni wheels sideways:** the rollers roll, so what holds the robot sideways is only their drag, up to
+  `SIM3D_SIDE_GRIP` times the weight on them. It holds back the drive's middle sliding sideways, not the robot's turning.
+  So in a curve the robot holds its line as long as the curve needs less than that grip (speed times turn rate under
+  0.2 g, about 77 in/s²: 20 in/s at 3.8 rad/s, or 40 in/s at 1.9), and slides out past it: slow curves barely drift,
+  fast ones do, as 901E sees on its robots. The drive encoders can't see a slide, and there is no sideways tracking
+  wheel: only the MCL can notice. (Before 2026-12-23 the drag was worked out at each wheel. In a turn made while moving
+  the front wheels roll sideways one way and the back ones the other, so their drags cancelled and the robot slid about
+  4 in for every radian it turned, at any speed. That is still there as `SIM3D_SIDE_MODEL=wheels`.) The 2D simulator's
+  model, a drag that grows with sideways speed, is `SIM3D_SIDE_MODEL=2d`.
 - **Cascade lift:** the two lift motors turn the winch, whose string pulls the first stage up; the second stage and
   the carriage follow it (cascade), so the claw rises 3 times as far as the string winds. The string only pulls: it
   goes slack if something holds the lift up. `lift.cpp` sends `lift.move(0)` once the lift gets there. PROS's
@@ -220,6 +224,16 @@ measure the ones that matter most. The ones marked **matters** change what the r
 | Claw motor's push while turning | 0.23 N·m at 200 rpm | VEX's 5.5 W, 0.5 N·m and 200 rpm limits, with a straight line to 300 rpm (`LINE_55W` in `engine3d.cpp`) | the claw's current and speed, empty |
 | Motors' rotors, gearbox friction | small | `tools/build-robot.py` | - |
 
+## The claw letting go (2026-12-23)
+
+A Cup+Pin let go of over open ground used to land 4 to 8 in forward of the claw, lying on its side: as it fell, the
+cup's rim caught the corner of the front distance sensor, which sticks out 0.1 in through the backstop's window in the
+CAD, and that flipped it forward. The real ones drop straight down (901E). The sensor's shape now touches nothing; it
+is still drawn, and its beam still starts there. `sh sim3d/tools/mechtest.sh intake` prints the drop; with
+`MECHTEST_OFF` from -0.8 to 1 in, the cup and pin now move 0.17 to 0.32 in sideways and land within 1 degree of upright.
+(`~/vex-901e`'s rw-config.cpp says the claw's sensor is off the robot; the CAD of 2026-12-19 has one. Either way, nothing
+of it should be in a falling piece's way.)
+
 ## The claw (2026-12-22)
 
 Checked against Ken's video of the real claw (IMG_0953.mov): six frames, a camera fitted to 1 to 2 px, sizes from its 2 in
@@ -281,6 +295,33 @@ panel shows their speed.
 
 The toggle's ratchet motor is the same kind of motor as the claw's, but keeps the weaker model. With the claw's, one sweep
 of the flaps turns the toggle two faces, to the other alliance's colour. Which is real isn't measured: watch a flip.
+
+## What the runs showed (2026-12-23)
+
+All 12 routes, before and after the sideways model and the claw's release changed (that day; nothing in the robot's
+code changed):
+
+| | Before | After |
+|---|---|---|
+| Routes with a let-go over a goal, clear of what was on it (the table's "Goal") | 3 of 12 (the preload let go short of any goal in 7, at a goal's rim 3.65 in off its middle in 3) | 12 of 12 |
+| RW's position off, worst in each route | 26 to 52 in | 9.5 to 31 in |
+| RW's position off at the end | 19 to 52 in | 4 to 30 in |
+
+What still throws RW's position out, in order:
+1. **The MCL gets few readings it can use.** In Red Left 4 it used 24 of about 1300 (three sensors at 30 a second
+   for 15 s): the rest had the beam more than 12 degrees off square to a wall (369), nothing in range (363), under
+   1.5 or over 60 in (207), a goal or piece maybe in the beam (132), the back sensor's beam maybe on a toggle (112),
+   or the robot turning faster than 150 degrees a second (69). The routes face within 12 degrees of square 15 to 45%
+   of the time.
+2. **Once 6 in out, the MCL can't come back.** A wall reading saying the position is more than `RELOCATE_MAX_IN` (6 in)
+   out is taken to be something else in the beam and ignored. Tried at 24 in (in the simulator's copy only, not kept):
+   the error at the end fell in 7 of 12 routes, from 18 to 2.3 in (Red Solo AWP), 24 to 1.7 (Red Right 5), 18 to 2.2
+   (Red Right AWP) and 5.8 to 1.9 (Red Left 5); 3 routes didn't change.
+3. **Wheels turning while the robot doesn't move.** Off its line by 2 to 3 in, the robot's rear corner skids (0.125
+   in off the tiles) catch a goal's base (0.40 in tall), or its front rides up onto one; the wheels lose the tiles and
+   spin, and the odometry counts inches the robot never went (10 in at Red Left 5's first wall stack, 45 in at its
+   end). The MCL is the only thing that can notice.
+4. **`scoreOnGoal` setting RW's position to the goal's seat** when the robot isn't there (point 4 of the 2026-12-22 runs, below).
 
 ## What the runs showed (2026-12-22)
 

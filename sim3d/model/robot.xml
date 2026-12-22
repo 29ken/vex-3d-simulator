@@ -301,7 +301,7 @@
           <body name="carriage">
             <joint name="lift3" type="slide" axis="0 0 1" range="0 10" solreflimit="0.004 1" frictionloss="20" damping="0.5"/>
             <inertial pos="-0.0531 3.3075 5.4346" mass="0.39119" fullinertia="1.3479 2.0446 1.2332 0.0048769 0.091129 0.13065"/>
-            <geom name="carriage_distance" class="frame" type="mesh" mesh="robot_carriage_distance"/>
+            <geom name="carriage_distance" class="frame" type="mesh" mesh="robot_carriage_distance" contype="0" conaffinity="0"/>
             <geom name="carriage_channel_l" class="frame" type="mesh" mesh="robot_carriage_channel_l"/>
             <geom name="carriage_channel_r" class="frame" type="mesh" mesh="robot_carriage_channel_r"/>
             <geom name="carriage_standoff" class="frame" type="mesh" mesh="robot_carriage_standoff"/>
