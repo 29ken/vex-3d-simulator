@@ -214,7 +214,8 @@ std::vector<std::string> mech_name;
 std::vector<std::array<double, 3>> mech_cad_pos;
 std::vector<std::array<double, 4>> mech_cad_quat;
 int arm_body[2] = {-1, -1};
-std::vector<int> flap_joints;                // the flaps' bending ends (robot.xml flap_*)
+std::vector<int> flap_joints;                // the flaps' bending hinges (robot.xml flap_*: a chain of them in each flap)
+int flap_hinges = 1;                         // how many hinges each flap has
 int arm_side_of_body(int b);             // 0 left arm (or its roller), 1 right, -1 neither
 
 struct Piece {
@@ -472,18 +473,27 @@ void stepDrive(double dt) {
   }
 }
 
-// SIM3D_SIDE_MODEL=2d: the 2D simulator's skid, a push at the robot's centre against its sideways speed, so that
-// in a steady turn it slides SKID_2D x speed x turn rate sideways (and nothing holds back its turning)
+// SIM3D_SIDE_MODEL=2d: the 2D simulator's skid, a push at the middle of the drive wheels against their sideways
+// speed, so that in a steady turn they slide SKID_2D x speed x turn rate sideways (and nothing holds back its
+// turning). The robot's centre of mass is 1.61 in behind that point: a push there moved the wheels in every turn.
 void stepSkid2d() {
   if (!side_model_2d) return;
   mjtNum vel[6];
-  mj_objectVelocity(m, d, mjOBJ_BODY, robot_body, vel, 0);
   const mjtNum* R = d->xmat + 9 * robot_body;
   double right[2] = {R[0], R[3]}, n = std::hypot(right[0], right[1]);
-  double vside = (vel[3] * right[0] + vel[4] * right[1]) / n;
+  double vside = 0, at[2] = {0, 0};  // the wheels' middle: its sideways speed and where it is
+  for (int g = 0; g < 4; g++) {
+    mj_objectVelocity(m, d, mjOBJ_GEOM, wheel_geom[g], vel, 0);
+    vside += (vel[3] * right[0] + vel[4] * right[1]) / n / 4;
+    for (int i = 0; i < 2; i++) at[i] += d->geom_xpos[3 * wheel_geom[g] + i] / 4;
+  }
   double F = -m->body_subtreemass[robot_body] / SKID_2D * vside;
-  d->xfrc_applied[6 * robot_body] += F * right[0] / n;
-  d->xfrc_applied[6 * robot_body + 1] += F * right[1] / n;
+  double f[2] = {F * right[0] / n, F * right[1] / n};
+  const mjtNum* com = d->xipos + 3 * robot_body;
+  mjtNum* xfrc = d->xfrc_applied + 6 * robot_body;
+  xfrc[0] += f[0];
+  xfrc[1] += f[1];
+  xfrc[5] += (at[0] - com[0]) * f[1] - (at[1] - com[1]) * f[0];
 }
 
 // ---- The mechanisms' motors: MuJoCo actuators ----
@@ -645,9 +655,22 @@ void checkClaw() {
       if (side >= 0 && it != piece_of_body.end()) sides_touched[it->second] |= 1 << side;
     }
   }
+  // Between the arms: its middle no further ahead than the rollers' axles. A piece pushed along in front of the shut
+  // rollers touches both too.
+  double mouth = -1e9;
+  for (int j : {j_roller_l, j_roller_r}) {
+    double r[3];
+    toRobot(d->xanchor + 3 * j, r);
+    mouth = std::max(mouth, r[1]);
+  }
   for (size_t i = 0; i < pieces.size(); i++) {
     Piece& p = pieces[i];
     bool both = sides_touched[i] == 3;
+    if (both && (int)i != claw.held) {
+      double r[3];
+      toRobot(d->xpos + 3 * p.body, r);
+      both = r[1] <= mouth;
+    }
     if (!both) p.touch_ms = -1;
     else if (p.touch_ms < 0) p.touch_ms = now_ms;
   }
@@ -824,13 +847,21 @@ double code_start_x = 0, code_start_y = 0, code_start_h = 0;
 bool code_start_known = false;
 double trace_every = 0;  // SIM3D_TRACE=100: print the robot's state every 100 ms (for checking the simulator)
 
+// The coordinates RW's pose is in: the field's (an auton whose first setPose() agrees with where the robot stands), or
+// the auton's own (it calls its start 0, 0, 0, say), then placed on the field where the robot is. An auton in the
+// field's coordinates stays in them: a later setPose() that is wrong shows as RW being off, however far.
+bool frame_is_field = false;
 void resolveFrame(double raw_x, double raw_y, double raw_h) {
-  code_start_x = raw_x;
-  code_start_y = raw_y;
-  code_start_h = raw_h;
-  code_start_known = true;
   double true_h = true_heading * 180.0 / PI;
-  if (std::hypot(raw_x - true_x, raw_y - true_y) < 6 && std::fabs(std::remainder(raw_h - true_h, 360.0)) < 10) {
+  bool agrees = std::hypot(raw_x - true_x, raw_y - true_y) < 6 && std::fabs(std::remainder(raw_h - true_h, 360.0)) < 10;
+  if (!code_start_known) {
+    code_start_x = raw_x;
+    code_start_y = raw_y;
+    code_start_h = raw_h;
+    code_start_known = true;
+    frame_is_field = agrees;
+  }
+  if (frame_is_field || agrees) {
     frame_turn_deg = 0;
     frame_x = 0;
     frame_y = 0;
@@ -1114,7 +1145,7 @@ void loadWorld() {
   std::vector<double> start(d->qpos, d->qpos + m->nq);  // (an imported robot's start angles are already in)
   mju_copy(d->qpos, m->qpos0, m->nq);
   mj_kinematics(m, d);
-  int flaps_body = mj_name2id(m, mjOBJ_BODY, "flaps");
+  int flaps_body = mj_name2id(m, mjOBJ_BODY, "flaps"), flap_count = 0;
   for (int b = 1; b < m->nbody; b++) {
     if (b == robot_body || (m->body_geomnum[b] == 0 && !any_robot)) continue;
     int up = b;
@@ -1131,8 +1162,14 @@ void loadWorld() {
     mju_mulQuat(quat.data(), qinv, d->xquat + 4 * b);
     mech_cad_pos.push_back(pos);
     mech_cad_quat.push_back(quat);
-    if (m->body_parentid[b] == flaps_body && m->body_jntnum[b] == 1) flap_joints.push_back(m->body_jntadr[b]);
+    up = b;
+    while (up > 0 && up != flaps_body) up = m->body_parentid[up];
+    if (up == flaps_body && b != flaps_body && m->body_jntnum[b] == 1) {
+      flap_joints.push_back(m->body_jntadr[b]);
+      if (m->body_parentid[b] == flaps_body) flap_count++;
+    }
   }
+  if (flap_count) flap_hinges = (int)flap_joints.size() / flap_count;
 
   mju_copy(d->qpos, start.data(), m->nq);
 
@@ -1412,10 +1449,17 @@ void setupV4() {
     m->dof_frictionloss[m->jnt_dofadr[j_slip_l]] = m->dof_frictionloss[m->jnt_dofadr[j_slip_r]] = drag;
   }
   CLAW_DRAG = m->dof_frictionloss[m->jnt_dofadr[j_slip_l]];
-  // The flaps' bending stiffness (robot.xml, ESTIMATE there); SIM3D_FLAP_STIFF (N m per radian) replaces it
+  // The flaps' bending stiffness (robot.xml, ESTIMATE there); SIM3D_FLAP_STIFF (N m per radian) replaces it. It is a
+  // whole flap's, 3EI/L; each of its n hinges carries L/n of it, so EI/(L/n) = stiffness x n/3 (build-robot.py).
+  // The rubber's damping keeps its share of the stiffness
+  double per_hinge = flap_hinges / 3.0;
   if (std::getenv("SIM3D_FLAP_STIFF"))
-    for (int j : flap_joints) m->jnt_stiffness[j] = envOr("SIM3D_FLAP_STIFF", 0) * NM;
-  FLAP_STIFF = flap_joints.empty() ? 0 : m->jnt_stiffness[flap_joints[0]];
+    for (int j : flap_joints) {
+      double k = envOr("SIM3D_FLAP_STIFF", 0) * NM * per_hinge;
+      if (m->jnt_stiffness[j] > 0) m->dof_damping[m->jnt_dofadr[j]] *= k / m->jnt_stiffness[j];
+      m->jnt_stiffness[j] = k;
+    }
+  FLAP_STIFF = flap_joints.empty() ? 0 : m->jnt_stiffness[flap_joints[0]] / per_hinge;
   double arm_open = envOr("SIM3D_CLAW_OPEN_DEG", 0);
   if (arm_open > 0) {
     m->tendon_range[2 * t_arm_l + 1] = m->tendon_range[2 * t_arm_r + 1] = arm_open * PI / 180;
@@ -1560,8 +1604,8 @@ void startRecording(const std::string& name, const std::string& viewer, const st
   // The runner's defaults are the 2D simulator's: the 3D replay goes to sim3d/out/ with the 3D viewer
   viewer_path = viewer == "sim/viewer.html" ? "sim3d/viewer3d.html" : viewer;
   output_path = output.rfind("sim/out/", 0) == 0 ? "sim3d/out/" + output.substr(8) : output;
-  // The preload is the alliance's colour (ESTIMATE: a pin; sim3d/README.md)
-  if (preload_index >= 0 && name.rfind("Blue", 0) == 0) pieces[preload_index].colour[0] = pieces[preload_index].colour[1] = "blue";
+  // The preload (game manual <SG5>: a red/yellow pin, blue/yellow for blue), the alliance's half up (ESTIMATE)
+  if (preload_index >= 0 && name.rfind("Blue", 0) == 0) pieces[preload_index].colour[1] = "blue";
   record_start = now_ms;
   next_record = now_ms;
   recording = true;
@@ -1751,21 +1795,22 @@ std::string scoreReport(std::ostringstream& json) {
   size_t pos = html.find(marker);
   if (pos != std::string::npos && !three.empty()) {
     html.replace(pos, marker.size(), data.str());
-    // The CAD robot for the replay, next to it (a page opened from a file can load a script beside it), named by
-    // its contents so a replay keeps drawing the robot it was run with after the robot is rebuilt
-    std::string mesh = readFile(model_dir + "/robot-render.js");
-    if (!mesh.empty()) {
+    // The CAD robot and field for the replay, next to it (a page opened from a file can load a script beside it),
+    // named by their contents so a replay keeps drawing what it was run with after they are rebuilt
+    for (const std::string part : {"robot", "field"}) {
+      std::string mesh = readFile(model_dir + "/" + part + "-render.js");
+      if (mesh.empty()) continue;
       uint64_t h = 1469598103934665603ull;  // FNV-1a
       for (unsigned char c : mesh) h = (h ^ c) * 1099511628211ull;
       char name[40];
-      std::snprintf(name, sizeof name, "robot-mesh-%08llx.js", (unsigned long long)(h & 0xffffffffull));
+      std::snprintf(name, sizeof name, "%s-mesh-%08llx.js", part.c_str(), (unsigned long long)(h & 0xffffffffull));
       size_t slash = output_path.find_last_of('/');
       std::string mesh_path = (slash == std::string::npos ? std::string("") : output_path.substr(0, slash + 1)) + name;
       if (readFile(mesh_path).size() != mesh.size()) {
         std::ofstream mesh_out(mesh_path, std::ios::binary);
         mesh_out << mesh;
       }
-      std::string tag = "<script src=\"robot-mesh.js\">";
+      std::string tag = "<script src=\"" + part + "-mesh.js\">";
       size_t at = html.find(tag);
       if (at != std::string::npos) html.replace(at, tag.size(), std::string("<script src=\"") + name + "\">");
     }

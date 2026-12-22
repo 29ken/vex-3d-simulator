@@ -44,13 +44,13 @@ FIXED = {'276-9250-003_Master': 'goal_top', '276-9250-004': 'stand_black', '276-
 TOGGLE_PARTS = {'276-9250-023_GREY': 'bar', '276-9250-024': 'cap', '276-9250-027': 'disc'}
 # The four toggles, by the wall they're on: the wall's normal into the field
 TOGGLES = {'toggle_px': (-1, 0), 'toggle_nx': (1, 0), 'toggle_py': (0, -1), 'toggle_ny': (0, 1)}
-# The face of each toggle that is up at the start is yellow (read: notebook p.26 "Starts yellow"). The other two:
-# INFERRED from the notebook's renders (p.41 SC5 Figure 3: "set as Yellow" shows a red strip under the yellow top
-# face, "set as Red" a blue strip under red, "set as Blue" a yellow strip under blue), taking the strip as the face
-# resting on the mounts: so at the start the face resting on the mounts is red and the face looking out of the field
-# is blue. The CAD has no colours and the renders don't say which wall they show, so all four toggles get this order
-# (an open question: whether the toggles on the red and the blue sides are mirrored, not settled by the sources).
-FACE_COLOURS = {'up': 'yellow', 'down': 'red', 'out': 'blue'}
+# The faces' colours at the start: the game manual v1.1, Appendix A, "Toggle Assembly - Starting Orientation" (p. A15).
+# "Red Alliance-side Toggles: Yellow facing up and into the field. Red facing out of the field", and the same with blue
+# on the blue side; the third colour rests on the mounts. The drawing shows the two toggles beside the red goals (the
+# -x and -y walls) as the red side's. Ken's video of a real flip agrees (~/Downloads/toggle test.mp4: by the red goals,
+# rolling the field's side up takes it from blue to red to yellow).
+FACE_COLOURS = {'toggle_nx': {'up': 'yellow', 'out': 'red', 'down': 'blue'}, 'toggle_ny': {'up': 'yellow', 'out': 'red', 'down': 'blue'},
+                'toggle_px': {'up': 'yellow', 'out': 'blue', 'down': 'red'}, 'toggle_py': {'up': 'yellow', 'out': 'blue', 'down': 'red'}}
 
 # The 3D simulator works in inches, kilograms and seconds (gravity 386.09 in/s^2), so every length in its
 # model files reads the same as in the robot's code.
@@ -67,6 +67,13 @@ LIFT_BELOW = 0.01
 # Stiffness of the toggles' contacts and of their slots' top ends (MuJoCo solref): ESTIMATE, stiff like the pieces'.
 # MuJoCo's default 0.02 s let a hard spin push the bar 0.4 in past the top of its slot and 0.2 in into a mount plate.
 TOGGLE_SOLREF = "0.004 1"
+# The bar's friction on its mounts, fitted to Ken's video of a real flip (~/Downloads/toggle test.mp4, 30 frames/s). The
+# widths of its coloured faces give the bar's angle in each frame: 30.0, 30.0, 26.5, 16.5 and 0 degrees past its seat
+# at 3.867, 3.900, 3.933, 3.967 and 4.000 s. The same drop here fits best at 0.07 (0.2 degrees rms), within 1.1 from 0.00
+# to 0.16, 5 degrees off at 0.20; at 0.3 and above the bar never falls: its rounded corners (0.5 in radius) let friction
+# hold it up at any angle from about 25 degrees, which a real one doesn't do. It covers the caps in their slots too (the
+# lift joint has no friction of its own). The robot's arms still touched the bar as it fell, so it isn't a clean test.
+MOUNT_FRICTION = 0.07
 # The foam tiles' friction for the pieces: ESTIMATE. No measured value for plastic on the tiles' EVA foam was found
 # (dry EVA is grippy: a study measured about 1.2 against a surface its summary doesn't name; PMC9571719). It matters:
 # with the claw pulling a standing pin in, the pin stays up and is held from 0.6 up, and tips over at 0.5 and below
@@ -441,7 +448,7 @@ def build_toggles(found, mount_meshes):
     for f in faces:
         c = f['n2'] * (f['off'] + 0.01)  # drawn 0.01 in proud of the face, so it shows over the hull
         quad = [[s * half_len, *(c + f['tdir'] * f['w'][k])] for s, k in ((-1, 0), (1, 0), (1, 1), (-1, 1))]
-        face_json.append(dict(colour=FACE_COLOURS[f['kind']], quad=np.round(quad, 4).tolist()))
+        face_json.append(dict(kind=f['kind'], quad=np.round(quad, 4).tolist()))
         measured['face_' + f['kind']] = dict(normal=np.round([0, *f['n2']], 4).tolist(), from_axis=round(float(f['off']), 4),
                                              centre=np.round([0, *(f['n2'] * f['off'] + f['tdir'] * np.mean(f['w']))], 4).tolist(),
                                              width=round(float(f['w'][1] - f['w'][0]), 4))
@@ -501,6 +508,11 @@ def write_field(out_dir, fixed, collision, toggles, tshapes, tmeasured, mount_bo
            '         shares a bit with the other\'s conaffinity. sim3d/model/robot.xml and sim3d/engine3d.cpp use the same',
            '         bits. -->',
            '    <default class="field"><geom type="mesh" contype="1" conaffinity="70" group="0" rgba=".2 .2 .22 1"/></default>',
+           '    <!-- The toggles\' mounts. Friction %g: fitted to a video of a real flip (MOUNT_FRICTION in build-field.py).' % MOUNT_FRICTION,
+           '         priority 2, above the toggles\' and the pieces\', so it is what they use here; a flap (2 as well) keeps its own,',
+           '         larger one -->',
+           '    <default class="mount"><geom type="mesh" contype="1" conaffinity="70" group="0" friction="%g 0.005 0.0001"' % MOUNT_FRICTION,
+           '      solref="%s" priority="2" rgba=".2 .2 .22 1"/></default>' % TOGGLE_SOLREF,
            '    <default class="wall"><geom type="box" contype="1" conaffinity="70" group="0" rgba=".8 .85 .9 .25"/></default>',
            '    <!-- The toggles. ESTIMATE: friction 0.4, the same as the pieces (the CAD and the notebook give no',
            '         material for the bar or the mounts), and stiff contacts (solref %s). priority 1: a contact with a' % TOGGLE_SOLREF,
@@ -534,7 +546,7 @@ def write_field(out_dir, fixed, collision, toggles, tshapes, tmeasured, mount_bo
     # toggle: the slide joint stands in for the slot)
     for body, kind, W, piece in mount_bodies:
         out.append('    <body name="%s">' % body)
-        out += geoms({kind: [collision[kind][piece]]}, kind, W, 'field', '      ')
+        out += geoms({kind: [collision[kind][piece]]}, kind, W, 'mount', '      ')
         out.append('    </body>')
     # The toggles
     I = m['inertia']
@@ -549,8 +561,7 @@ def write_field(out_dir, fixed, collision, toggles, tshapes, tmeasured, mount_bo
         q = quat(B[:3, :3])
         out.append('    <body name="%s" pos="%.6g %.6g %.6g" quat="%.6g %.6g %.6g %.6g" sleep="init">' % (name, *B[:3, 3], *q))
         out.append('      <!-- mass and inertia ESTIMATE (the plastic\'s density); the lift range starts %g below the CAD pose' % LIFT_BELOW)
-        out.append('           (a model choice: so the bar comes down onto its plates); the face sites\' colours are INFERRED from')
-        out.append('           the notebook\'s p.41 renders (yellow up, red on the mounts, blue out of the field) -->')
+        out.append('           (a model choice: so the bar comes down onto its plates); the face sites\' colours: the game manual, p. A15 -->')
         out.append('      <inertial pos="0 0 0" mass="%.6g" diaginertia="%.6g %.6g %.6g"/>' % (m['mass'], *I))
         out.append('      <joint name="%s_lift" type="slide" axis="0 %.6g %.6g" range="%g %.4g" limited="true" solreflimit="%s"/>' % (
             name, -np.sin(lean), np.cos(lean), -LIFT_BELOW, m['slot_travel'], TOGGLE_SOLREF))
@@ -560,7 +571,7 @@ def write_field(out_dir, fixed, collision, toggles, tshapes, tmeasured, mount_bo
         # A site at the middle of each face, named by its colour (sim3d/engine3d.cpp: the highest is the colour on top)
         for kind in ('up', 'down', 'out'):
             out.append('      <site name="%s_face_%s" pos="%.6g %.6g %.6g" size="0.05" group="5"/>' % (
-                name, FACE_COLOURS[kind], *m['face_' + kind]['centre']))
+                name, FACE_COLOURS[name][kind], *m['face_' + kind]['centre']))
         out.append('    </body>')
     out.append('  </worldbody>')
     out.append('  <contact>')
@@ -673,7 +684,8 @@ def write_pieces(out_dir, pieces, collision, meshes, shapes):
         out.append('    </body>')
         if p['kind'] == 'pin' and B[2, 2] > 0.99 and not preload:
             preload = out[-(3 + len(Ts) * len(collision[name])):-1]  # its joint, inertia and shapes
-    # The preload: one red pin (an inference: see sim3d/README.md), standing off the field until the robot takes it
+    # The preload: a red/yellow pin (game manual <SG5>; the engine makes it blue/yellow for a blue auton), standing
+    # off the field until the robot takes it
     out.append('    <body name="preload" pos="-90 0 3.3">')
     out += preload
     out.append('    </body>')
@@ -863,7 +875,8 @@ def main():
     placed = {name: [W.round(4).tolist() for W in Ws] for name, Ws in fixed.items()}
     movable = {}
     for name, t in toggles.items():
-        movable[name] = dict(parts=[hull_json(p) for p in tshapes.values()], faces=tfaces,
+        movable[name] = dict(parts=[hull_json(p) for p in tshapes.values()],
+                             faces=[dict(kind=f['kind'], colour=FACE_COLOURS[name][f['kind']], quad=f['quad']) for f in tfaces],
                              pos=t['B'][:3, 3].round(4).tolist(), quat=quat(t['B'][:3, :3]).round(6).tolist())
     json.dump(dict(fixed=placed, shapes=shapes, hulls=hulls, movable=movable), open(os.path.join(out_dir, 'shapes.json'), 'w'))
     json.dump(dict(pieces=pieces), open(os.path.join(out_dir, 'pieces.json'), 'w'))
@@ -875,7 +888,7 @@ def main():
         for p in pieces:
             b = p['bottom_half']
             f.write('%s %s %s %s\n' % (p['name'], p['kind'], p['halves'][b]['colour'], p['halves'][1 - b]['colour']))
-        f.write('preload pin red red\n')
+        f.write('preload pin yellow red\n')
     print('Wrote field.xml, pieces.xml, pieces.txt, shapes.json, pieces.json and the meshes to %s' % os.path.abspath(out_dir))
 
 

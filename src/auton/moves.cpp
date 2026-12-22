@@ -236,7 +236,9 @@ void stopAndHold() {
 // Starts an auton with the robot's back against the wall at a toggle, holding the preload: sets the robot's pose
 // from `robotCentre` and `heading` (route coordinates), turns on the distance sensors that keep x and y right
 // from here on (mcl.hpp), grips the preload, flips the toggle to our colour, then starts the lift up to
-// `firstLift` (not during the flip: the ratchet motor drives both the winch and the flapper). Prints the start;
+// `firstLift` (not during the flip: the ratchet motor drives both the winch and the flapper). It presses the
+// robot's back onto the wall through the flip, as backOntoToggleAndFlip() does: in the 3D simulator the flapper
+// shoves the robot 0.15 in off the wall without it, and pushes the toggle close to a second flip. Prints the start;
 // the terminal names goals and pieces as the route does, for Red Left. The next move has to drive off the wall:
 // a toggle only counts once no robot touches it.
 void startAtToggle(Pt robotCentre, double heading, double firstLift) {
@@ -246,7 +248,9 @@ void startAtToggle(Pt robotCentre, double heading, double firstLift) {
     mclEnable(true);
     stepStartedMs = pros::millis();
     clawGrab();
+    driveChassis(-TOGGLE_PRESS_VOLTS, -TOGGLE_PRESS_VOLTS);
     flipToggleToOurColour();
+    driveChassis(0, 0);
     logStep("toggle");
     liftTo(firstLift);
 }

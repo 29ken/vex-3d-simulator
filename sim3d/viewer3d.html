@@ -10,13 +10,13 @@
   :root {
     --bg: #f5f6f8; --panel: #ffffff; --text: #1c2230; --muted: #5f6878; --line: #d8dde6; --tile: #e8ebf0;
     --true: #1f6feb; --belief: #d9480f; --good: #2b8a3e; --warn: #c92a2a;
-    --scene: #dfe3ea; --floor: #c9ced8; --floor-line: #b3bac6;
+    --scene: #dfe3ea; --floor: #c9ced8; --floor-line: #b3bac6; --ground: #c4c8cf;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #11141a; --panel: #1a1f28; --text: #e5e8ee; --muted: #98a1b0; --line: #2b3240; --tile: #1f252f;
       --true: #5ea8ff; --belief: #ff8a4c; --good: #63d47a; --warn: #ff6b6b;
-      --scene: #151920; --floor: #2a303b; --floor-line: #3a4250;
+      --scene: #151920; --floor: #2a303b; --floor-line: #3a4250; --ground: #20252e;
     }
   }
   * { box-sizing: border-box; }
@@ -56,6 +56,9 @@ const SIM = /*SIM3D_DATA*/null;
      robot-mesh-<its hash>.js and points this tag at it, so a replay keeps the robot it was run with after the robot
      is rebuilt. Without it the robot is drawn as boxes. -->
 <script src="robot-mesh.js"></script>
+<!-- The field's CAD drawing (window.FIELD_MESH), the same way from sim3d/model/field-render.js. Without it the field is
+     drawn from its collision shapes, in plain colours. -->
+<script src="field-mesh.js"></script>
 <header>
   <h1>RW 3D Sim Replay</h1>
   <span class="sub" id="title"></span>
@@ -114,28 +117,40 @@ const SIM = /*SIM3D_DATA*/null;
   scene.background = new THREE.Color(css('--scene'));
   const camera = new THREE.PerspectiveCamera(40, 4 / 3, 1, 2000);
   camera.up.set(0, 0, 1);
-  scene.add(new THREE.HemisphereLight(0xffffff, 0x667080, 1.6));
-  const sun = new THREE.DirectionalLight(0xffffff, 1.4);
-  sun.position.set(-60, -90, 160);
+  const FIELD = window.FIELD_MESH && window.FIELD_MESH.version === 1 && typeof DecompressionStream !== 'undefined' ? window.FIELD_MESH : null;
+  // Light: the hall's ceiling all round, and one lamp above that casts the shadows (over the whole field)
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x9a9ea6, 2.2));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+  sun.position.set(-45, -70, 220);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(4096, 4096);
+  Object.assign(sun.shadow.camera, { left: -108, right: 108, top: 108, bottom: -108, near: 60, far: 420 });
+  sun.shadow.normalBias = 0.12;
   scene.add(sun);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  function shadows(object, casts) { object.castShadow = casts; object.receiveShadow = true; return object; }
 
   const mat = (color, opacity) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, metalness: 0.05, side: THREE.DoubleSide,
                                                                    transparent: opacity !== undefined, opacity: opacity === undefined ? 1 : opacity, depthWrite: opacity === undefined || opacity > 0.6 });
   const COLOURS = { yellow: 0xf2c200, red: 0xe03131, blue: 0x1c7ed6, gray: 0x8d939e };
   const pieceMat = c => c === 'clear' ? mat(0xe8f1ff, 0.35) : mat(COLOURS[c] || 0xaaaaaa);
 
-  // Tiles and their lines, walls
+  // The field drawn plainly (tiles, walls, fixed parts), without its CAD drawing
+  const plain = new THREE.Group();
+  plain.visible = !FIELD;
+  scene.add(plain);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(140.5, 140.5), mat(css('--floor')));
-  scene.add(floor);
+  plain.add(floor);
   const lines = [];
   for (let i = -2; i <= 2; i++) lines.push(-70.25, i * 23.42, 0.02, 70.25, i * 23.42, 0.02, i * 23.42, -70.25, 0.02, i * 23.42, 70.25, 0.02);
   const lineGeom = new THREE.BufferGeometry();
   lineGeom.setAttribute('position', new THREE.Float32BufferAttribute(lines, 3));
-  scene.add(new THREE.LineSegments(lineGeom, new THREE.LineBasicMaterial({ color: css('--floor-line') })));
+  plain.add(new THREE.LineSegments(lineGeom, new THREE.LineBasicMaterial({ color: css('--floor-line') })));
   for (const [x, y, w, h] of [[0, 70.75, 142.5, 1], [0, -70.75, 142.5, 1], [70.75, 0, 1, 140.5], [-70.75, 0, 1, 140.5]]) {
     const wall = new THREE.Mesh(new THREE.BoxGeometry(w, h, 11.54), mat(0x9fb3c8, 0.3));
     wall.position.set(x, y, 5.77);
-    scene.add(wall);
+    plain.add(wall);
   }
 
   // A round part from its outline (rows of [height, inner radius, outer radius]) as a hollow shape turned about
@@ -171,7 +186,7 @@ const SIM = /*SIM3D_DATA*/null;
         const mesh = turned(info.profile, z => z, mat(fixedColour(name)));
         mesh.matrixAutoUpdate = false;
         mesh.matrix.copy(placed).multiply(toPart).multiply(toAxis);
-        scene.add(mesh);
+        plain.add(mesh);
       } else if (hulls[name]) {
         for (const h of hulls[name]) {
           const g = new THREE.BufferGeometry();
@@ -181,7 +196,7 @@ const SIM = /*SIM3D_DATA*/null;
           const mesh = new THREE.Mesh(g, mat(fixedColour(name)));
           mesh.matrixAutoUpdate = false;
           mesh.matrix.copy(placed);
-          scene.add(mesh);
+          plain.add(mesh);
         }
       }
     }
@@ -249,26 +264,28 @@ const SIM = /*SIM3D_DATA*/null;
     const info = movableShapes[name];
     const end = (SIM.toggles || []).find(t => t.name === name) || {};
     const wall = end.wall || ({ px: '+x wall', nx: '-x wall', py: '+y wall', ny: '-y wall' })[name.slice(7)] || name;
-    if (!info) return { name, wall, end, group: null, faces: [], poses: [] };  // (no shape: only the panel's line)
+    if (!info) return { name, wall, end, group: null, plainParts: [], faces: [], poses: [] };  // (no shape: only the panel's line)
     const group = new THREE.Group();
-    for (const h of info.parts || []) group.add(new THREE.Mesh(creasedGeometry(new Float32Array(h.v), new Uint32Array(h.f), null), toggleMaterial));
+    const plainParts = [];  // hidden when the CAD drawing takes over
+    for (const h of info.parts || []) plainParts.push(new THREE.Mesh(creasedGeometry(new Float32Array(h.v), new Uint32Array(h.f), null), toggleMaterial));
     const faces = (info.faces || []).map(f => {
       const q = f.quad.map(p => new THREE.Vector3(...p));
       const g = new THREE.BufferGeometry().setFromPoints([q[0], q[1], q[2], q[0], q[2], q[3]]);
       g.computeVertexNormals();
       const m = new THREE.MeshStandardMaterial({ color: COLOURS[f.colour] || 0xaaaaaa, roughness: 0.6, metalness: 0, side: THREE.DoubleSide,
                                                  polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-      group.add(new THREE.Mesh(g, m));
+      plainParts.push(new THREE.Mesh(g, m));
       // Its normal, pointing away from the bar's axis (the body's x axis through its origin)
       const normal = new THREE.Vector3().subVectors(q[1], q[0]).cross(new THREE.Vector3().subVectors(q[3], q[0])).normalize();
       const middle = q.reduce((s, p) => s.add(p), new THREE.Vector3()).multiplyScalar(0.25);
       if (normal.y * middle.y + normal.z * middle.z < 0) normal.negate();
       return { colour: f.colour, normal };
     });
+    for (const p of plainParts) { p.visible = !FIELD; group.add(p); }
     if (info.pos) group.position.set(...info.pos);
     if (info.quat) group.quaternion.set(info.quat[1], info.quat[2], info.quat[3], info.quat[0]);
     scene.add(group);
-    return { name, wall, end, group, faces, poses: [] };
+    return { name, wall, end, group, plainParts, faces, poses: [] };
   });
   // The colour on top: the face pointing most up
   const faceDir = new THREE.Vector3();
@@ -293,10 +310,10 @@ const SIM = /*SIM3D_DATA*/null;
   }
   const pieces = SIM.pieces.map(([name, kind, c0, c1]) => {
     const g = new THREE.Group();
-    g.add(halfMesh(kind, c0, false));
-    g.add(halfMesh(kind, c1, true));
+    const plainParts = [halfMesh(kind, c0, false), halfMesh(kind, c1, true)];
+    for (const p of plainParts) { p.visible = !FIELD; g.add(p); }
     scene.add(g);
-    return { name, kind, group: g, poses: [] };
+    return { name, kind, colours: [c0, c1], group: g, plainParts, poses: [] };
   });
   // Each piece's and toggle's poses, at the samples where it moved
   S.forEach((s, k) => {
@@ -356,19 +373,86 @@ const SIM = /*SIM3D_DATA*/null;
   // The CAD drawing: ROBOT_MESH.data is base64 of a gzip of one block of bytes; each group has its corners'
   // positions (uint16 x, y, z scaled to the group's box b0..b1, robot frame, CAD pose), colours (uint8 r, g, b,
   // sRGB) and triangles (uint32 corner indices) at byte offsets pos, col, idx
+  async function unpack(base64) {
+    const text = atob(base64), packed = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) packed[i] = text.charCodeAt(i);
+    return new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  }
+  // A group's corners: uint16 x, y, z scaled to its box
+  function unpackPoints(buf, g) {
+    const q = new Uint16Array(buf, g.pos, 3 * g.nv), P = new Float32Array(3 * g.nv);
+    const scale = [0, 1, 2].map(a => (g.b1[a] - g.b0[a]) / 65535);
+    for (let i = 0; i < 3 * g.nv; i++) { const a = i % 3; P[i] = g.b0[a] + q[i] * scale[a]; }
+    return P;
+  }
+
+  // The field's CAD drawing (sim3d/tools/build-field-render.py): each group is one look, and is placed on the field, on a
+  // toggle, or as one half of every Cup or Pin (at: ['fixed'], ['toggle', name], ['half', kind, end])
+  async function drawField(M) {
+    const buf = await unpack(M.data);
+    const looks = {};
+    for (const name in M.looks) {
+      const l = M.looks[name], clear = l.opacity < 1;
+      looks[name] = new THREE.MeshStandardMaterial({ color: l.colour, roughness: l.rough, metalness: name === 'steel' ? 0.5 : 0, side: THREE.DoubleSide,
+                                                     transparent: clear, opacity: l.opacity, depthWrite: !clear });
+      if (/^tape/.test(name)) Object.assign(looks[name], { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 });
+      if (name === 'seam') looks[name] = new THREE.LineBasicMaterial({ color: l.colour });
+    }
+    const made = [];  // [parent, object]: added all at once below
+    for (const g of M.groups) {
+      const P = unpackPoints(buf, g);
+      const places = (g.places || [null]).map(p => p && new THREE.Matrix4().set(...p, 0, 0, 0, 1));
+      if (g.kind === 'lines') {
+        const geometry = new THREE.BufferGeometry();
+        geometry.setAttribute('position', new THREE.BufferAttribute(P, 3));
+        for (const T of places) {
+          const line = new THREE.LineSegments(geometry, looks[g.look]);
+          line.matrixAutoUpdate = false;
+          if (T) line.matrix.copy(T);
+          line.matrix.elements[14] += 0.004;  // just over the tiles' tops
+          made.push([scene, line]);
+        }
+        continue;
+      }
+      const geometry = creasedGeometry(P, new Uint32Array(buf, g.idx, g.ni), null);
+      if (g.at[0] === 'half') {
+        for (const p of pieces) {
+          if (p.kind !== g.at[1]) continue;
+          const look = looks[p.colours[g.at[2]]];
+          made.push([p.group, shadows(new THREE.Mesh(geometry, look), look.opacity === 1)]);
+        }
+        continue;
+      }
+      const look = looks[g.look], flat = /^(tile|tape)/.test(g.look);
+      const parent = g.at[0] === 'toggle' ? (toggleParts.find(t => t.name === g.at[1]) || {}).group : scene;
+      if (!parent) continue;
+      const mesh = places.length > 1 ? new THREE.InstancedMesh(geometry, look, places.length) : new THREE.Mesh(geometry, look);
+      if (places.length > 1) places.forEach((T, i) => mesh.setMatrixAt(i, T));
+      else if (places[0]) { mesh.matrixAutoUpdate = false; mesh.matrix.copy(places[0]); }
+      made.push([parent, shadows(mesh, !flat && look.opacity === 1)]);
+    }
+    for (const [parent, object] of made) parent.add(object);
+    // The floor the field stands on
+    const ground = shadows(new THREE.Mesh(new THREE.PlaneGeometry(900, 900), new THREE.MeshStandardMaterial({ color: css('--ground'), roughness: 1 })), false);
+    ground.position.z = -0.64;
+    scene.add(ground);
+  }
+  function showPlainField() {
+    plain.visible = true;
+    for (const p of toggleParts.concat(pieces)) for (const m of p.plainParts) m.visible = true;
+  }
+  if (FIELD) drawField(FIELD).then(() => draw(), e => { console.error(e); showPlainField(); draw(); });
+
   const srgbToLinear = new Float32Array(256).map((_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
   async function drawRobot(M) {
-    const text = atob(M.data), packed = new Uint8Array(text.length);
-    for (let i = 0; i < text.length; i++) packed[i] = text.charCodeAt(i);
-    const buf = await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+    const buf = await unpack(M.data);
     const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.1, side: THREE.DoubleSide });
     const made = [];
     for (const g of M.groups) {
-      const q = new Uint16Array(buf, g.pos, 3 * g.nv), c = new Uint8Array(buf, g.col, 3 * g.nv), I = new Uint32Array(buf, g.idx, g.ni);
-      const P = new Float32Array(3 * g.nv), C = new Float32Array(3 * g.nv);
-      const scale = [0, 1, 2].map(a => (g.b1[a] - g.b0[a]) / 65535);
-      for (let i = 0; i < 3 * g.nv; i++) { const a = i % 3; P[i] = g.b0[a] + q[i] * scale[a]; C[i] = srgbToLinear[c[i]]; }
-      const mesh = new THREE.Mesh(creasedGeometry(P, I, C), material);
+      const c = new Uint8Array(buf, g.col, 3 * g.nv), I = new Uint32Array(buf, g.idx, g.ni);
+      const P = unpackPoints(buf, g), C = new Float32Array(3 * g.nv);
+      for (let i = 0; i < 3 * g.nv; i++) C[i] = srgbToLinear[c[i]];
+      const mesh = shadows(new THREE.Mesh(creasedGeometry(P, I, C), material), true);
       const follow = g.follow || { type: 'body', body: 'robot' };
       if (follow.type === 'spin') {
         const turn = new THREE.Group();
@@ -610,7 +694,9 @@ const SIM = /*SIM3D_DATA*/null;
     if (e.key === 'ArrowLeft') { k = Math.max(0, k - 10); playTime = S[k][0]; draw(); }
   });
   window.addEventListener('resize', draw);
-  // A moment and a camera from the address, e.g. Red-Left-4.html#t=2.4&camera=top
+  // A moment and a camera from the address, e.g. Red-Left-4.html#t=2.4&camera=top, or a view of one spot:
+  // #t=2.4&at=-70,0,13&dist=40&turn=30&tilt=20 (at: x, y, z on the field; turn: which way it looks, as a robot's heading;
+  // tilt: how far it looks down)
   const asked = new URLSearchParams(location.hash.slice(1));
   if (asked.has('camera') && [...cameraSelect.options].some(o => o.value === asked.get('camera'))) {
     cameraSelect.value = asked.get('camera');
@@ -622,6 +708,13 @@ const SIM = /*SIM3D_DATA*/null;
     box.prepend(player);
     document.querySelector('header').hidden = true;
     document.querySelector('header').style.display = 'none';
+  }
+  if (asked.has('at')) {
+    cameraSelect.value = 'free';
+    view.target.set(...asked.get('at').split(',').map(Number));
+    if (asked.has('dist')) view.dist = Number(asked.get('dist'));
+    if (asked.has('turn')) view.yaw = -Math.PI / 2 - Number(asked.get('turn')) * Math.PI / 180;
+    if (asked.has('tilt')) view.pitch = Number(asked.get('tilt')) * Math.PI / 180;
   }
   if (asked.has('t')) { k = indexAt(parseFloat(asked.get('t')) || 0); playTime = S[k][0]; }
   draw();

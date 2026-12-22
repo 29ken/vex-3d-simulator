@@ -36,14 +36,16 @@ counts both from where they are when it starts.
 - [ ] **Flap angle:** hold L2 until "Flaps" on the brain screen reads 180. The
       flaps should be exactly half a turn on. If not, `RATCHET_MOTOR_RPM`
       (`include/config.hpp`) or `RATCHET_TURNS_PER_FLAP_TURN`
-      (`include/toggle.hpp`) is wrong.
+      (`include/toggle.hpp`) is wrong. (The ratio was 3 until 2026-12-22;
+      the V4 CAD's teeth give 2.)
 - [ ] **Flip a real toggle:** how many half turns of the flaps turn it red, and
       how many turn it blue? `TOGGLE_FLIPS_RED` and `TOGGLE_FLIPS_BLUE` in
       `src/auton/moves.cpp` (both 1). Time one flip: `FLIP_MS` in
-      `src/sub/toggle.cpp` (500). Also, for the 3D simulator: which way the
-      flaps' tips behind the robot move (down or up), and whether the toggle
-      ends seated on its mounts. There the flip's result depends on just these
-      and on how stiff the flaps are (`sim3d/README.md`, point 4).
+      `src/sub/toggle.cpp` (500). Watch which way the flaps' tips behind the
+      robot move. The 3D simulator assumes down, which brings our colour up in
+      one flip; if they move up, the other alliance's colour comes up first and
+      ours takes two flips. Also see that the toggle ends seated on its mounts
+      (`sim3d/README.md`, "What the runs showed", point 5).
 - [ ] **Lift ends:** the string doesn't start winding the wrong way at the
       bottom. Nothing slows the lift at the top, so don't hold R1 into the stop.
 - [ ] **Open the claw with the lift down.** In the CAD the lowest wheels would
@@ -219,12 +221,14 @@ behind the robot, looking toward the claw.
 
 ## 5. The field (15 min)
 
-- [ ] **Start position:** back flat on the wall, with the side of the drivetrain
-      in line with the end of the toggle's triangular bar. Nothing on the robot
-      catches the toggle's mount, the flaps don't touch the toggle (<SG1>), and
-      one flip from there turns it. If you set up by another mark, put the robot
-      centre's distance from the toggle's middle in `START_ALONG_WALL` in
-      `src/auton/auton.hpp` (6.78).
+- [ ] **Start position (changed 2026-12-22):** back flat on the wall, with the
+      side of the drivetrain in line with the inner edge of the mount under the
+      toggle's bar. Before, it was the end of the bar, 1.92 in further out: there
+      the outer flap has the mount's shelf under it, and in the 3D simulator it
+      jammed. Nothing on the robot catches the toggle's mount, the flaps don't
+      touch the toggle (<SG1>), and one flip from there turns it. If you set up by
+      another mark, put the robot centre's distance from the toggle's middle in
+      `START_ALONG_WALL` in `src/auton/auton.hpp` (4.86).
 - [ ] **Pieces:** check these against the real field. They come from the official
       field CAD, in inches from the field's centre (walls at 70.25), in
       `src/auton/auton.hpp`: `YELLOW_BY_CORNER`, `YELLOW_BY_MIDFIELD`, and

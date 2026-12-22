@@ -52,7 +52,7 @@ toggles, and how far RW's position was off. `sim3d/out/index.html` links each ro
 One route:
 
 ```
-sh sim3d/run-sim3d.sh "Red Left 4" --start -62.61,-6.78,90
+sh sim3d/run-sim3d.sh "Red Left 4" --start -62.61,-4.86,90
 ```
 
 The same `--start` positions and auton names as the 2D simulator (see the main README). `--time`, `--seed`,
@@ -72,8 +72,10 @@ It prints RW's log as usual, then:
 - **The auton's own start:** RW's pose as the auton began.
 - The **replay**: `sim3d/out/<auton>.html`. Open it in a browser. Drag to turn, scroll to zoom, shift-drag to
   move. Click a line under "What happened" to jump there. Add `#t=5.3&camera=top` to the address to open at
-  5.3 s, seen from above. Times are the program's clock, the same as the route's own log: the auton starts about
-  1 s in, after `initialize()`. The robot is drawn from its CAD (`robot-mesh-<hash>.js` beside the page).
+  5.3 s, seen from above, or `#t=5.3&at=-70,0,13&dist=40&turn=270&tilt=20` to look at one spot (`at`: x, y, z on the
+  field; `turn`: the heading it looks along; `tilt`: degrees down). Times are the program's clock, the same as the route's own log: the auton starts about
+  1 s in, after `initialize()`. The robot and the field are drawn from their CAD (`robot-mesh-<hash>.js` and
+  `field-mesh-<hash>.js` beside the page: keep them together if you move a replay).
 
 The mechanisms on their own, driven with fixed voltages and no robot code:
 `sh sim3d/tools/mechtest.sh lift` (or `claw`, `flip`, `all`).
@@ -135,14 +137,24 @@ Set before the command, e.g. `SIM3D_SIDE_GRIP=0.3 sh sim3d/run-all.sh`:
   the motor stalls and draws its stall current, which is how `claw.cpp` knows it has a grip. Reversed, a one-way
   lock stops the rollers, so the shafts swing the arms open to their stop. What holds a piece is only the rollers'
   squeeze and friction, so a piece can slide in the claw (below). The simulator counts a piece as taken when it
-  touches both arms for 30 ms, and let go when it touches neither for 100 ms.
-- **Toggle flaps:** the flaps turn on the toggle shaft, each rubber flap bending (`SIM3D_FLAP_STIFF`) where it
-  leaves its metal flapper. `flipToggle()` runs the ratchet motor in reverse as on the robot, so the flaps sweep
-  through the toggle's bar, and the bar rolls over in its slots (or doesn't) by the physics. At the start the flaps
+  touches both arms for 30 ms with its middle no further ahead than the rollers' axles (one pushed along in front of
+  the shut rollers touches both too), and let go when it touches neither for 100 ms.
+- **Toggle flaps:** the flaps turn on the toggle shaft. Each rubber flap is a strip that bends along its free length
+  (four hinges in a row, `SIM3D_FLAP_STIFF`), so it curls round the bar and slips past it. (As one stiff plate on one
+  hinge, before 2026-12-22, it wedged against the bar like a strut and stalled the ratchet motor.) `flipToggle()`
+  runs the ratchet motor in reverse as on the robot, so the flaps sweep through the toggle's bar, and the bar rolls
+  over in its slots (or doesn't) by the physics. A seated bar's top face leans 30 degrees toward the field, so the
+  colour on top changes 30 and 150 degrees into a roll; 120 degrees is one clean face. At the start the flaps
   are parked upright (`SIM3D_FLAP_PARK_DEG`): flat, as in the CAD, the back flap would reach 0.95 in past the
   robot's back, into a toggle the robot is backed onto.
 - **Field toggles:** bars that rest on their mounts by gravity, can lift in their leaning slots, and roll over when
-  something pushes them. Yellow is up at the start; the other two faces' colours are inferred (`tools/build-field.py`).
+  something pushes them. At the start yellow is up and the alliance's own colour faces out of the field, red on the -x
+  and -y walls and blue on the +x and +y walls (game manual v1.1, p. A15). The bar's friction on its mounts, 0.07, is
+  fitted to Ken's video of a real toggle dropping onto its seat (within 0.2 degrees; 0.00 to 0.16 all fit within 1.1; from 0.3
+  up the bar never drops). The robot's arms still touched that bar, so it isn't a clean test.
+- **The field's looks** (`tools/build-field-render.py`): every visible part of the official field CAD, within 0.02 in,
+  in the colours of the game manual's drawings; the tags have their real patterns. The exact shades are estimates. The
+  match loads and the alliance stations outside the walls aren't drawn. Looks only: the physics uses `model/field.xml`.
 - **Pieces and goals:** every Cup and Pin is a solid body with its CAD shape. Mass and inertia come from the CAD
   (44 g per cup half, 50 g per pin half, at the ESTIMATED density of 1.05 g/cm³). Goals, stands, loaders, walls and
   the toggles' mounts are fixed solid parts. Pieces in the CAD's places settle to within 0.01 in. A pin in a goal
@@ -168,11 +180,12 @@ measure the ones that matter most. The ones marked **matters** change what the r
 | **Pieces on the tiles** | friction 0.8 | no measured value found for plastic on EVA foam; from 0.6 up the claw lifts a standing pin, at 0.5 and below the pin tips over | tilt a tile with a cup on it until it slides: friction = tan(angle) |
 | Pieces on plastic and metal | friction 0.4 | plastic on plastic, reasoned | - |
 | Rubber (claw rollers, flaps) | friction 1.0 | rubber on plastic | - |
-| **Flap stiffness** | 0.05 N·m/rad | rubber (about 5 MPa) of the flaps' size, with the zip-ties | hang a known weight on a flap's tip: stiffness = W × L² / d (W the weight in newtons, L the flap's free length and d how far its tip drops, both in metres) |
+| Toggle bar on its mounts | friction 0.07 | fitted to one video (above) | film a bar let go 30 degrees past its seat, nothing touching it |
+| **Flap stiffness** | 0.05 N·m/rad | rubber (about 5 MPa) of the flaps' size, with the zip-ties | hang a known weight on a flap's tip: stiffness = W × L² / d (that is 3EI/L of a strip; W the weight in newtons, L the flap's free length and d how far its tip drops, both in metres) |
 | **Flaps' sweep** | down | the CAD doesn't show which way the string winds | watch a flip |
 | Flaps parked at | 90 degrees from flat | toggle.cpp's "parked clear" (54 to 126 degrees clears) | look at the robot when the program starts |
 | Ratchet click | 30 degrees | CAD: 12T and two pawls | - |
-| Preload | one pin, the alliance's colour | the 2-half count on the alliance goal | ask the drive team |
+| Preload's way up | the alliance's half up | a guess; the pin itself is red/yellow or blue/yellow (game manual <SG5>) | ask the drive team |
 | Piece weight | 100 g a pin, 88 g a cup | CAD volume × 1.05 g/cm³ | kitchen scale |
 | 5.5 W motor stall torque | 0.5 N·m | about half an 11 W motor | - |
 | Motors' rotors, gearbox friction | small | `tools/build-robot.py` | - |
@@ -182,7 +195,7 @@ measure the ones that matter most. The ones marked **matters** change what the r
 All 12 routes, in two set-ups: as modelled, and with the 2D simulator's skid and the lift holding
 (`SIM3D_SIDE_MODEL=2d SIM3D_LIFT_IDLE=hold`). These rest on the estimates above. The 2D simulator has no pieces (its
 claw motor always reads 500 mA, so it never feels a grip, and its "Scored" means the claw got to the goal), so
-these runs are the first test of the grabs. The robot code is the same in both.
+these runs are the first test of the grabs. Both set-ups run the same robot code.
 1. **The claw takes the preload** in every route: it pulls it to 6.33 in ahead of the robot's centre, and the
    motor stalls.
 2. **The preload at its goal.** As the lift rises the pin slides about 0.9 in down the claw and tilts about 18
@@ -191,8 +204,10 @@ these runs are the first test of the grabs. The robot code is the same in both.
    to 1.18 in too low). Let go 0.31 in off the goal's middle, it drops in (the three Red Left routes); 0.6 to 2.6
    in off, it falls off (the other nine). (Corrected: this README said 1 to 1.8 in too low before; that was measured
    0.1 s after the pin left the claw, when it had already dropped into the goal.)
-3. **As modelled, the first bend slides wide** and the preload is let go 4.7 to 7.9 in from its goal's middle,
-   not over it; RW's position is 17 to 33 in off at its worst in each route.
+3. **As modelled, the first bend slides wide** and the preload is let go 4.0 to 4.3 in from its goal's middle, so it
+   misses; RW's position is 19 to 48 in off at its worst in each route. With the 2D skid it is let go 0.3 to 1.6 in
+   off the middle but 0.5 to 1.1 in too low, and doesn't stay on the goal either: 0 of 24 runs end with it there.
+   (Numbers from the last runs on 2026-12-22; before, point 2's three Red Left routes dropped it in.)
 4. **After the preload, no planned piece is taken** in any route. A check of every grab found why:
    - **The claw code thinks it has gripped before it gets there.** The grabs start the claw at the start of each
      approach (`clawGrab()` in `grabLoosePiece` and `grabWallStack`, `src/auton/moves.cpp`), and `claw.cpp` counts
@@ -225,49 +240,46 @@ these runs are the first test of the grabs. The robot code is the same in both.
    - With all of the above removed (the switch off, the cups beside the stack gone, the aligners raised), the
      claw took the first wall stack in 1 of 2 runs and carried it to the goal. The rollers are rigid here; real
      flex wheels squeeze and may hold better.
-5. **No flip ends with a toggle turned and seated.** As modelled, in 9 routes the flip rolls the toggle to blue
-   and it falls back to yellow 0.2 to 0.4 s later; on the +x wall it is left lifted off its mounts. With the 2D
-   skid none turns. On the bench (`mechtest flip`, robot pressed onto the wall) it depends on the flaps' stiffness
-   and on which way they sweep, neither measured:
+5. **The start's toggle flips to the route's colour and ends seated in all 12 routes, in both set-ups** (rewritten
+   later on 2026-12-22; before, none did). The bar swings 146 to 163 degrees and drops back onto its seat at 120. In 6
+   of the 24 runs, all with the 2D skid, the next colour is on top for 0.15 s on the way. With the 2D skid the second
+   toggle turns to our colour too in Red Solo, Blue Solo and Blue Right AWP, not in Red Right AWP; as modelled no AWP
+   route turns its second one. It took four changes, three of them to the robot's code:
+   - The toggle's and flaps' physics (above).
+   - `RATCHET_TURNS_PER_FLAP_TURN` is 2, not 3: teeth counted in the V4 CAD, 36T to 36T, then 8T to 16T. With 3 a flip
+     turned the flaps 1.5 times too far and the second flap pushed the bar as well. If the robot was built with other
+     sprockets than its CAD, this is wrong (`TODO.md`, "Flap angle").
+   - `startAtToggle()` presses the robot onto the wall during the flip, as the second toggle's move already did.
+     Without it the flaps push the robot about 0.15 in off the wall.
+   - The start is 4.86 in along the wall from the toggle's middle, not 6.78: there the outer flap was over the
+     toggle's mount and jammed on it.
 
-   | Flaps sweep | 0.03 | 0.05 (default) | 0.1 | 0.15 | 0.2 | 0.3 N·m/rad |
-   |---|---|---|---|---|---|---|
-   | down | not turned | 31 degrees, perched | 10 degrees, perched | not turned | not turned | not turned |
-   | up | not turned | 25 degrees, perched | 32 degrees, perched | 240 degrees (two faces), blue, seated | 173 degrees, red, not seated | not turned |
-
-   Stiffer flaps (0.8 and up) catch on the wall's top rail or jam against the bar. How sensitive this is: before
-   the noslip pass (`model/world.xml`) was added, "down, 0.1" gave a clean flip to blue. So this simulator can't
-   yet say whether a flip works; a real flip at practice can. One flip from yellow gives one colour on every wall,
-   red or blue depending on which way the flaps sweep (`TOGGLE_FLIPS_RED` and `TOGGLE_FLIPS_BLUE` in
-   `src/auton/moves.cpp`).
-6. **The lift sinks** 0.5 to 1.6 in during a route at 0 V.
+   What it still depends on, neither measured:
+   - The flaps' stiffness. The first toggle's flip from four starts in both set-ups (8 runs at each of 10 stiffnesses
+     from 0.02 to 0.07 N·m/rad; the default is 0.05): 78 of 80 turned one face and seated, 2 stopped unseated at 171
+     and 173 degrees, close to tipping over. At 0.1 the flaps are too stiff: 0 of 8, the bar turned 5 degrees.
+   - The sweep. With the flaps' tips behind the robot going up, the other alliance's colour comes up first
+     (`TOGGLE_FLIPS_RED` and `TOGGLE_FLIPS_BLUE` in `src/auton/moves.cpp`). A real flip at practice settles both.
+6. **The lift sinks** 0.5 to 2.0 in during a route at 0 V.
 
 Earlier (2026-12-21), with the claw by rule (a piece held where it was taken), the preload scored in all 12 with
-the 2D skid. The robot code hasn't changed since; the claw in the simulator has.
+the 2D skid. The claw in the simulator has changed since.
 
-Simulator problems found on 2026-12-22, not fixed yet:
-- `SIM3D_SIDE_MODEL=2d` pushes at the robot's centre of mass, 1.61 in behind the middle of its wheels, where the 2D
-  simulator's skid acts at the wheels. So a turn on the spot moves the robot 1.5 to 3 in that RW can't see, and
-  RW's error in that set-up comes out too large.
-- After a `setPose()` mid-route that is more than 6 in from the truth (a goal-seat reset while the robot hung),
-  both simulators re-anchor RW's frame, so "off by" reads too small (Red Left 4 with the 2D skid: 24.97 in shown,
-  33.3 in real).
-- "took" also counts a piece pushed ahead of the shut rollers while touching both (8.8 to 9.4 in ahead; a real
-  take is 6.0 to 6.3 in), so the summary's Took column can count pieces the claw never held.
-- The preload is a red/red pin; the game manual (v1.1, <SG5>) says red/yellow (blue/yellow for blue).
-
-To see one: `SIM3D_SIDE_MODEL=2d SIM3D_LIFT_IDLE=hold sh sim3d/run-sim3d.sh "Red Left 4" --start -62.61,-6.78,90`,
-then open `sim3d/out/Red-Left-4.html`.
+Fixed later on 2026-12-22 (the numbers in points 2 and 4 are from before):
+- The toggles: friction on the mounts, the flaps' bending and contact, and the faces' colours (above).
+- `SIM3D_SIDE_MODEL=2d` pushed at the robot's centre of mass, 1.61 in behind the middle of its wheels, so a turn on the
+  spot moved the robot 1.5 to 3 in. It pushes at the wheels now.
+- A `setPose()` mid-route more than 6 in from the truth re-anchored RW's frame, so "off by" read too small. An auton in
+  the field's coordinates stays in them now, and "off by" shows the whole error. (The 2D simulator still re-anchors.)
+- "took" counted pieces pushed ahead of the shut rollers.
+- The preload was red/red.
 
 ### Slowed autons
 
-`SIM3D_AUTON_SPEED=0.5 sh sim3d/run-all.sh` shows the routes at half speed. Two things seen in Red Left 4, Red Left 5
-and Red Solo AWP (2026-12-22):
-- **Slower doesn't stop the sideways slide here.** In the first bend RW's position ends up 6.1 in off at half speed and
-  5.3 in at full. The default sideways model slides as far at any speed ("Omni wheels sideways", below). With
-  `SIM3D_SIDE_MODEL=2d` it is 1.5 in and 1.6 in. Which one the real robot is like isn't known.
-- **At half speed the preload catches on the red goal's rim** and the robot leans on it for seconds: the claw is about
-  0.5 in too low at `LIFT_ALLIANCE_GOAL` = 300, and at full speed it bumps over. At 350 it went on (Red Left 4).
+`SIM3D_AUTON_SPEED=0.5 sh sim3d/run-all.sh` shows the routes at half speed. **Slower doesn't stop the sideways slide
+here** (Red Left 4, Red Left 5 and Red Solo AWP, 2026-12-22): by the first goal RW's position is up to 5.5 in off at
+half speed and 5.4 in at full. The default sideways model slides as far at any speed ("Omni wheels sideways", above).
+With `SIM3D_SIDE_MODEL=2d SIM3D_LIFT_IDLE=hold` it is 1.0 in and 1.4 in. Which one the real robot is like isn't known.
 
 ## Any robot
 
@@ -374,6 +386,7 @@ viewer3d.html         the replay page (copied to out/ with the run and three.js 
 model/world.xml       the world: includes the three below, 1 ms steps, inches
 model/robot.xml       the robot                    } written by tools/build-robot.py
 model/robot-render.js its drawing (every part)     }
+model/field-render.js the field's drawing            written by tools/build-field-render.py
 model/field.xml       the field's fixed parts      } written by tools/build-field.py
 model/pieces.xml      the Cups and Pins            }
 model/meshes/         collision shapes (robot_*: the robot's)
@@ -385,6 +398,8 @@ tools/recognise.py    works out what each part is and what moves
 tools/build_any.py    builds a robot in robots/ from that: model, mechanisms, drawing
 tools/wire.py         matches the code's ports to the CAD's motors, and which way each turns
 tools/build-field.py  builds the field model from the official field CAD
+tools/build-field-render.py  draws the field for the replay page from the same CAD
+tools/meshcut.py      cuts CAD meshes down for the two drawings
 tools/summary.py      run-all.sh's table
 tools/auton_speed.py  SIM3D_AUTON_SPEED: slows the autons in the simulator's copy of the code
 tools/mechtest.cpp    the mechanisms on their own (mechtest.sh builds and runs it)
@@ -400,6 +415,7 @@ Only needed if the field changes. Get VEX's official Override field CAD (`v5rc-o
 
 ```
 sim3d/.deps/venv/bin/python sim3d/tools/build-field.py "276-9250-000 (2026-04-26).STEP"
+sim3d/.deps/venv/bin/python sim3d/tools/build-field-render.py "276-9250-000 (2026-04-26).glb"
 ```
 
 The first time it turns the STEP into a GLB next to it (a few minutes); after that it takes about 20 s. It cuts

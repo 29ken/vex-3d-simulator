@@ -6,6 +6,11 @@
          shares a bit with the other's conaffinity. sim3d/model/robot.xml and sim3d/engine3d.cpp use the same
          bits. -->
     <default class="field"><geom type="mesh" contype="1" conaffinity="70" group="0" rgba=".2 .2 .22 1"/></default>
+    <!-- The toggles' mounts. Friction 0.07: fitted to a video of a real flip (MOUNT_FRICTION in build-field.py).
+         priority 2, above the toggles' and the pieces', so it is what they use here; a flap (2 as well) keeps its own,
+         larger one -->
+    <default class="mount"><geom type="mesh" contype="1" conaffinity="70" group="0" friction="0.07 0.005 0.0001"
+      solref="0.004 1" priority="2" rgba=".2 .2 .22 1"/></default>
     <default class="wall"><geom type="box" contype="1" conaffinity="70" group="0" rgba=".8 .85 .9 .25"/></default>
     <!-- The toggles. ESTIMATE: friction 0.4, the same as the pieces (the CAD and the notebook give no
          material for the bar or the mounts), and stiff contacts (solref 0.004 1). priority 1: a contact with a
@@ -1317,60 +1322,59 @@
       <geom class="field" mesh="stand_centre" pos="-1.46791e-28 -5.51692e-44 0.00199974" quat="0.707107 0.707107 -0 -0"/>
     </body>
     <body name="toggle_mount_nx_021">
-      <geom class="field" mesh="toggle_mount_021_00" pos="-72.2046 -10 10.6706" quat="0.5 0.5 -0.5 -0.5"/>
+      <geom class="mount" mesh="toggle_mount_021_00" pos="-72.2046 -10 10.6706" quat="0.5 0.5 -0.5 -0.5"/>
     </body>
     <body name="toggle_ear_nx_021">
-      <geom class="field" mesh="toggle_mount_021_01" pos="-72.2046 -10 10.6706" quat="0.5 0.5 -0.5 -0.5"/>
+      <geom class="mount" mesh="toggle_mount_021_01" pos="-72.2046 -10 10.6706" quat="0.5 0.5 -0.5 -0.5"/>
     </body>
     <body name="toggle_mount_ny_021">
-      <geom class="field" mesh="toggle_mount_021_00" pos="10 -72.2046 10.6706" quat="0.707107 0.707107 0 1.48935e-28"/>
+      <geom class="mount" mesh="toggle_mount_021_00" pos="10 -72.2046 10.6706" quat="0.707107 0.707107 0 1.48935e-28"/>
     </body>
     <body name="toggle_ear_ny_021">
-      <geom class="field" mesh="toggle_mount_021_01" pos="10 -72.2046 10.6706" quat="0.707107 0.707107 0 1.48935e-28"/>
+      <geom class="mount" mesh="toggle_mount_021_01" pos="10 -72.2046 10.6706" quat="0.707107 0.707107 0 1.48935e-28"/>
     </body>
     <body name="toggle_mount_px_021">
-      <geom class="field" mesh="toggle_mount_021_00" pos="72.2046 10 10.6706" quat="0.5 0.5 0.5 0.5"/>
+      <geom class="mount" mesh="toggle_mount_021_00" pos="72.2046 10 10.6706" quat="0.5 0.5 0.5 0.5"/>
     </body>
     <body name="toggle_ear_px_021">
-      <geom class="field" mesh="toggle_mount_021_01" pos="72.2046 10 10.6706" quat="0.5 0.5 0.5 0.5"/>
+      <geom class="mount" mesh="toggle_mount_021_01" pos="72.2046 10 10.6706" quat="0.5 0.5 0.5 0.5"/>
     </body>
     <body name="toggle_mount_py_021">
-      <geom class="field" mesh="toggle_mount_021_00" pos="-10 72.2046 10.6706" quat="2.32699e-14 -1.84545e-14 -0.707107 -0.707107"/>
+      <geom class="mount" mesh="toggle_mount_021_00" pos="-10 72.2046 10.6706" quat="2.32699e-14 -1.84545e-14 -0.707107 -0.707107"/>
     </body>
     <body name="toggle_ear_py_021">
-      <geom class="field" mesh="toggle_mount_021_01" pos="-10 72.2046 10.6706" quat="2.32699e-14 -1.84545e-14 -0.707107 -0.707107"/>
+      <geom class="mount" mesh="toggle_mount_021_01" pos="-10 72.2046 10.6706" quat="2.32699e-14 -1.84545e-14 -0.707107 -0.707107"/>
     </body>
     <body name="toggle_mount_nx_022">
-      <geom class="field" mesh="toggle_mount_022_00" pos="-72.2046 12 10.6706" quat="0.5 0.5 -0.5 -0.5"/>
+      <geom class="mount" mesh="toggle_mount_022_00" pos="-72.2046 12 10.6706" quat="0.5 0.5 -0.5 -0.5"/>
     </body>
     <body name="toggle_ear_nx_022">
-      <geom class="field" mesh="toggle_mount_022_01" pos="-72.2046 12 10.6706" quat="0.5 0.5 -0.5 -0.5"/>
+      <geom class="mount" mesh="toggle_mount_022_01" pos="-72.2046 12 10.6706" quat="0.5 0.5 -0.5 -0.5"/>
     </body>
     <body name="toggle_mount_ny_022">
-      <geom class="field" mesh="toggle_mount_022_00" pos="-12 -72.2046 10.6706" quat="0.707107 0.707107 0 1.48935e-28"/>
+      <geom class="mount" mesh="toggle_mount_022_00" pos="-12 -72.2046 10.6706" quat="0.707107 0.707107 0 1.48935e-28"/>
     </body>
     <body name="toggle_ear_ny_022">
-      <geom class="field" mesh="toggle_mount_022_01" pos="-12 -72.2046 10.6706" quat="0.707107 0.707107 0 1.48935e-28"/>
+      <geom class="mount" mesh="toggle_mount_022_01" pos="-12 -72.2046 10.6706" quat="0.707107 0.707107 0 1.48935e-28"/>
     </body>
     <body name="toggle_mount_px_022">
-      <geom class="field" mesh="toggle_mount_022_00" pos="72.2046 -12 10.6706" quat="0.5 0.5 0.5 0.5"/>
+      <geom class="mount" mesh="toggle_mount_022_00" pos="72.2046 -12 10.6706" quat="0.5 0.5 0.5 0.5"/>
     </body>
     <body name="toggle_ear_px_022">
-      <geom class="field" mesh="toggle_mount_022_01" pos="72.2046 -12 10.6706" quat="0.5 0.5 0.5 0.5"/>
+      <geom class="mount" mesh="toggle_mount_022_01" pos="72.2046 -12 10.6706" quat="0.5 0.5 0.5 0.5"/>
     </body>
     <body name="toggle_mount_py_022">
-      <geom class="field" mesh="toggle_mount_022_00" pos="12 72.2046 10.6706" quat="5.25619e-14 -6.03568e-14 0.707107 0.707107"/>
+      <geom class="mount" mesh="toggle_mount_022_00" pos="12 72.2046 10.6706" quat="5.25619e-14 -6.03568e-14 0.707107 0.707107"/>
     </body>
     <body name="toggle_ear_py_022">
-      <geom class="field" mesh="toggle_mount_022_01" pos="12 72.2046 10.6706" quat="5.25619e-14 -6.03568e-14 0.707107 0.707107"/>
+      <geom class="mount" mesh="toggle_mount_022_01" pos="12 72.2046 10.6706" quat="5.25619e-14 -6.03568e-14 0.707107 0.707107"/>
     </body>
     <!-- The toggles (measured from the CAD: bar 25.835 in long, flats 0.8438 in from its axis, corners 1.1875). Each rests on its two mounts' sloping plates; it can turn
          about its axis and its caps' bosses (radius 0.423) can slide up the mounts' slots, 0.485 in, leaning 9.8 deg
          out of the field. Mass 0.359 kg ESTIMATE (CAD volume x 1.05 g/cm^3, plastic: see build-field.py). -->
     <body name="toggle_px" pos="71.4511 1.98614e-13 13.2044" quat="0.707107 0 0 0.707107" sleep="init">
       <!-- mass and inertia ESTIMATE (the plastic's density); the lift range starts 0.01 below the CAD pose
-           (a model choice: so the bar comes down onto its plates); the face sites' colours are INFERRED from
-           the notebook's p.41 renders (yellow up, red on the mounts, blue out of the field) -->
+           (a model choice: so the bar comes down onto its plates); the face sites' colours: the game manual, p. A15 -->
       <inertial pos="0 0 0" mass="0.359083" diaginertia="0.326689 24.0511 24.0511"/>
       <joint name="toggle_px_lift" type="slide" axis="0 -0.16935 0.985556" range="-0.01 0.485" limited="true" solreflimit="0.004 1"/>
       <joint name="toggle_px_turn" type="hinge" axis="1 0 0" limited="false"/>
@@ -1385,8 +1389,7 @@
     </body>
     <body name="toggle_nx" pos="-71.4511 2.99127e-13 13.2044" quat="0.707107 0 0 -0.707107" sleep="init">
       <!-- mass and inertia ESTIMATE (the plastic's density); the lift range starts 0.01 below the CAD pose
-           (a model choice: so the bar comes down onto its plates); the face sites' colours are INFERRED from
-           the notebook's p.41 renders (yellow up, red on the mounts, blue out of the field) -->
+           (a model choice: so the bar comes down onto its plates); the face sites' colours: the game manual, p. A15 -->
       <inertial pos="0 0 0" mass="0.359083" diaginertia="0.326689 24.0511 24.0511"/>
       <joint name="toggle_nx_lift" type="slide" axis="0 -0.16935 0.985556" range="-0.01 0.485" limited="true" solreflimit="0.004 1"/>
       <joint name="toggle_nx_turn" type="hinge" axis="1 0 0" limited="false"/>
@@ -1396,13 +1399,12 @@
       <geom name="toggle_nx_disc_a" class="toggle" mesh="toggle_disc_a"/>
       <geom name="toggle_nx_disc_b" class="toggle" mesh="toggle_disc_b"/>
       <site name="toggle_nx_face_yellow" pos="0 0.4219 0.7307" size="0.05" group="5"/>
-      <site name="toggle_nx_face_red" pos="0 0.4219 -0.7307" size="0.05" group="5"/>
-      <site name="toggle_nx_face_blue" pos="0 -0.8438 -0" size="0.05" group="5"/>
+      <site name="toggle_nx_face_blue" pos="0 0.4219 -0.7307" size="0.05" group="5"/>
+      <site name="toggle_nx_face_red" pos="0 -0.8438 -0" size="0.05" group="5"/>
     </body>
     <body name="toggle_py" pos="-2.4702e-13 71.4511 13.2044" quat="0 0 0 1" sleep="init">
       <!-- mass and inertia ESTIMATE (the plastic's density); the lift range starts 0.01 below the CAD pose
-           (a model choice: so the bar comes down onto its plates); the face sites' colours are INFERRED from
-           the notebook's p.41 renders (yellow up, red on the mounts, blue out of the field) -->
+           (a model choice: so the bar comes down onto its plates); the face sites' colours: the game manual, p. A15 -->
       <inertial pos="0 0 0" mass="0.359083" diaginertia="0.326689 24.0511 24.0511"/>
       <joint name="toggle_py_lift" type="slide" axis="0 -0.16935 0.985556" range="-0.01 0.485" limited="true" solreflimit="0.004 1"/>
       <joint name="toggle_py_turn" type="hinge" axis="1 0 0" limited="false"/>
@@ -1417,8 +1419,7 @@
     </body>
     <body name="toggle_ny" pos="-4.96566e-14 -71.4511 13.2044" quat="1 0 0 0" sleep="init">
       <!-- mass and inertia ESTIMATE (the plastic's density); the lift range starts 0.01 below the CAD pose
-           (a model choice: so the bar comes down onto its plates); the face sites' colours are INFERRED from
-           the notebook's p.41 renders (yellow up, red on the mounts, blue out of the field) -->
+           (a model choice: so the bar comes down onto its plates); the face sites' colours: the game manual, p. A15 -->
       <inertial pos="0 0 0" mass="0.359083" diaginertia="0.326689 24.0511 24.0511"/>
       <joint name="toggle_ny_lift" type="slide" axis="0 -0.16935 0.985556" range="-0.01 0.485" limited="true" solreflimit="0.004 1"/>
       <joint name="toggle_ny_turn" type="hinge" axis="1 0 0" limited="false"/>
@@ -1428,8 +1429,8 @@
       <geom name="toggle_ny_disc_a" class="toggle" mesh="toggle_disc_a"/>
       <geom name="toggle_ny_disc_b" class="toggle" mesh="toggle_disc_b"/>
       <site name="toggle_ny_face_yellow" pos="0 0.4219 0.7307" size="0.05" group="5"/>
-      <site name="toggle_ny_face_red" pos="0 0.4219 -0.7307" size="0.05" group="5"/>
-      <site name="toggle_ny_face_blue" pos="0 -0.8438 -0" size="0.05" group="5"/>
+      <site name="toggle_ny_face_blue" pos="0 0.4219 -0.7307" size="0.05" group="5"/>
+      <site name="toggle_ny_face_red" pos="0 -0.8438 -0" size="0.05" group="5"/>
     </body>
   </worldbody>
   <contact>

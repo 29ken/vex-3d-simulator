@@ -72,4 +72,4 @@ pin69 pin blue red
 cup70 cup gray clear
 cup71 cup gray clear
 pin72 pin blue red
-preload pin red red
+preload pin yellow red

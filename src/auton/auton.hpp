@@ -21,7 +21,7 @@
 //   Blue Left    blue's side is red's turned half a turn about the field's centre: (-x, -y).
 //   Blue Right   both.
 //
-// To try a route in the simulator: sh sim/run-sim.sh "Red Left 4" --start -62.61,-6.78,90
+// To try a route in the simulator: sh sim/run-sim.sh "Red Left 4" --start -62.61,-4.86,90
 // (README.md has the start for each auton).
 #pragma once
 
@@ -98,21 +98,22 @@ constexpr Pt YELLOW_BY_CORNER{-47.09, -47.09, "yellow Cup+Pin by the corner"};
 // red and blue pins: on a goal the blue half scores for blue. No route takes them.
 
 // The start: back against the wall at a toggle, on the half of the toggle toward
-// red's corner, with the drivetrain's outer side in line with the end of the
-// toggle's triangular bar. The bar reaches TOGGLE_BAR_END from the toggle's
-// middle (the middle of the wall), so the robot's centre is 6.78 in from it.
-// Why there (simulator and CAD, 2026-12-17): a line that is easy to see when
-// setting up; both halves of the flapper still land on the bar; the preload is
-// on its goal at 1.30 s, as early as any start that keeps the flapper on the bar.
-// A start further toward the corner swings the flapper's outer flap over the
-// toggle's mount (from 6.99 in), and lining the lift up with the bar's end
-// instead (9.87 in, 0.05 s quicker to the preload) leaves that whole half of the
-// flapper past the toggle.
-constexpr double TOGGLE_BAR_END = 12.92;  // official field CAD: the bar is 25.84 in long
-constexpr double START_ALONG_WALL = TOGGLE_BAR_END - ROBOT_HALF_WIDTH;  // 6.78
+// red's corner, with the drivetrain's outer side in line with the inner edge of
+// the mount under the toggle's bar. So the robot's centre is 4.86 in from the
+// toggle's middle (the middle of the wall).
+// Why there (simulator and CAD, 2026-12-22): a line that is easy to see when
+// setting up; both halves of the flapper land on the bar, with nothing but the
+// bar in their way. The mount's sloped shelf runs from 11.0 to 13.0 in from the
+// toggle's middle, and the flapper's rubber reaches 5.51 in to either side of
+// the robot's centre: from 5.49 in on, the outer flap has the shelf under it. In
+// the 3D simulator it jammed there from 5.6 in on, with the flapper sweeping
+// down (which way it sweeps on the robot isn't confirmed). The start was 6.78 in
+// before: the drivetrain's side in line with the end of the bar.
+constexpr double TOGGLE_MOUNT_INNER_EDGE = 11.0;  // official field CAD
+constexpr double START_ALONG_WALL = TOGGLE_MOUNT_INNER_EDGE - ROBOT_HALF_WIDTH;  // 4.86
 constexpr Pt START_LEFT_TOGGLE{-WALL + ROBOT_BACK, -START_ALONG_WALL};    // on the left wall, facing 90
 constexpr Pt START_BOTTOM_TOGGLE{-START_ALONG_WALL, -WALL + ROBOT_BACK};  // on the bottom wall, facing 0
-constexpr Pt BOTTOM_TOGGLE_RIGHT_HALF{6, -WALL + ROBOT_BACK};  // the other half of the bottom toggle (the partner starts on the left half)
+constexpr Pt BOTTOM_TOGGLE_RIGHT_HALF{START_ALONG_WALL, -WALL + ROBOT_BACK};  // the other half of the bottom toggle (the partner starts on the left half)
 
 // ---- moves.cpp: the moves of Red Left 4, Red Left 5 and Solo AWP -----------------------
 // The fastest a path is driven, in/s. RW's path follower needs the drive's

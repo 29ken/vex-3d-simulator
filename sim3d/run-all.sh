@@ -39,7 +39,7 @@ fi
 # Where an auton says it starts: a 0.05 s run from a free spot on the field (the bottom wall's start), its log's line
 probe_dir=$(mktemp -d "${TMPDIR:-/tmp}/sim3d-probe.XXXXXX")
 probe() {
-  sim3d/build/rw-sim3d "$1" --start -6.78,-62.61,0 --time 0.05 --out "$probe_dir/probe.html" < /dev/null 2>/dev/null |
+  sim3d/build/rw-sim3d "$1" --start -4.86,-62.61,0 --time 0.05 --out "$probe_dir/probe.html" < /dev/null 2>/dev/null |
     sed -n "s/.*The auton's own start (RW's pose as it began): //p"
 }
 : > "$list"

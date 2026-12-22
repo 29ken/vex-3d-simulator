@@ -2,7 +2,9 @@
 // motors with fixed voltages and prints what the lift, ratchet, flaps, claw and the field's toggle do.
 // Build and run: sh sim3d/tools/mechtest.sh [flip|lift|claw|all] [replay name]
 // It includes the engine itself, to read its state directly. MECHTEST_EVERY=10 prints the flip every 10 ms (default
-// 100); MECHTEST_CONTACTS=1 also lists the flaps' contacts. The simulator's SIM3D_* options apply (sim3d/README.md).
+// 100); MECHTEST_CONTACTS=1 also lists the flaps' contacts. For the flip, MECHTEST_ALONG=6.78 stands the robot that
+// far along the wall from the toggle's middle (default 4.86, as the autons), and MECHTEST_PRESS=0 leaves out the 4 V that
+// hold its back on the wall. The simulator's SIM3D_* options apply (sim3d/README.md).
 #include "../engine3d.cpp"
 
 #include <cstdio>
@@ -43,6 +45,14 @@ void status(const char* what) {
     std::printf("\n");
   }
 }
+// How far each flap's tip is bent: the sum of its hinges
+void printBends() {
+  for (size_t i = 0; i < flap_joints.size(); i += flap_hinges) {
+    double bend = 0;
+    for (int h = 0; h < flap_hinges; h++) bend += deg(qpos(flap_joints[i + h]));
+    std::printf(" %s %4.0f", mj_id2name(m, mjOBJ_JOINT, flap_joints[i]), bend);
+  }
+}
 void flushEvents() {
   for (const std::string& e : events) std::printf("    event: %s\n", e.c_str());
   events.clear();
@@ -79,8 +89,9 @@ void flipTest() {
   std::printf("\n== Flip: pressed back onto the wall at 4 V (as moves.cpp's TOGGLE_PRESS_VOLTS), ratchet motor -12 V until the flaps\n"
               "   have turned 180 deg, then 0 V (the lift at HOLD) ==\n");
   for (int32_t p : LIFT) motorStop(p, 2);
-  volts(LEFT, -4);
-  volts(RIGHT, -4);
+  double press = envOr("MECHTEST_PRESS", 4);  // volts that hold the robot's back on the wall (0: just standing there)
+  volts(LEFT, -press);
+  volts(RIGHT, -press);
   wait(40);
   status("start");
   std::printf("  robot at %.3f %.3f %.3f; toggle_nx body at %.3f %.3f %.3f\n", d->xpos[3 * robot_body], d->xpos[3 * robot_body + 1],
@@ -94,7 +105,7 @@ void flipTest() {
     if (std::fmod(now_ms - began, envOr("MECHTEST_EVERY", 100)) < 5) {
       status("ratchet -12 V");
       std::printf("%-34s          bends", "");
-      for (int j : flap_joints) std::printf(" %s %4.0f", mj_id2name(m, mjOBJ_JOINT, j), deg(qpos(j)));
+      printBends();
       if (std::getenv("MECHTEST_CONTACTS"))
         for (int i = 0; i < d->ncon; i++) {
           const mjContact& c = d->contact[i];
@@ -118,12 +129,24 @@ void flipTest() {
   wait(1200);
   status("after");
   std::printf("  flaps' bend (deg):");
-  for (int j : flap_joints) std::printf(" %s %.0f", mj_id2name(m, mjOBJ_JOINT, j), deg(qpos(j)));
+  printBends();
   std::printf("\n");
   for (Toggle& t : toggles)
     if (!t.faces.empty())
       std::printf("  toggle %s (%s): %s on top, turned %.1f deg, lifted %.3f in, seated %d\n", t.name.c_str(), t.wall.c_str(), toggleColourUp(t).c_str(),
                   t.turn_jnt >= 0 ? deg(qpos(t.turn_jnt)) : 0.0, t.lift_jnt >= 0 ? qpos(t.lift_jnt) : 0.0, toggleSeated(t) ? 1 : 0);
+  for (int i = 0; i < d->ncon; i++) {  // what still touches it
+    const mjContact& c = d->contact[i];
+    std::string g[2];
+    bool bar = false;
+    for (int k = 0; k < 2; k++) {
+      const char* gn = mj_id2name(m, mjOBJ_GEOM, c.geom[k]);
+      const char* bn = mj_id2name(m, mjOBJ_BODY, m->geom_bodyid[c.geom[k]]);
+      g[k] = std::string(bn ? bn : "?") + ":" + (gn ? gn : "?");
+      if (bn && std::string(bn) == "toggle_nx") bar = true;
+    }
+    if (bar) std::printf("    touching: %s / %s, %.3f in\n", g[0].c_str(), g[1].c_str(), c.dist);
+  }
   flushEvents();
 }
 
@@ -184,7 +207,8 @@ int main(int argc, char** argv) {
   WorldSetup world_setup;
   // Red Left's start: the robot's back on the -x wall at its toggle
   world_setup.start_x = -62.61;
-  world_setup.start_y = -6.78;
+  // MECHTEST_ALONG: how far along the wall the robot's middle is from the toggle's (the autons start at 4.86)
+  world_setup.start_y = -envOr("MECHTEST_ALONG", 4.86);
   world_setup.start_heading_deg = 90;
   world_setup.realistic = false;
   world_setup.time_limit_s = 1000;

@@ -27,7 +27,7 @@
        arm_r       0.11 kg, centre of mass (1.23, 5.84, 3.71)
        roller_l    0.079 kg, centre of mass (-1.17, 7.42, 3.69)
        roller_r    0.079 kg, centre of mass (1.17, 7.42, 3.69)
-       flaps       0.157 kg, centre of mass (-0.06, -6.35, 12.91)
+       flaps       0.158 kg, centre of mass (-0.06, -6.35, 12.91)
        total       6.415 kg (14.1 lb), centre of mass (-0.01, -0.83, 4.27). Not weighed: the robot's real weight is still to measure.
      Corrected weights:
        _V5 Motor Simple (11W).a710e810-18c1-4f5 0.155 kg: V5 11 W motor 0.342 lb, VEX knowledge base (CAD: 0.032 kg, 'Generic')
@@ -59,8 +59,10 @@
       <geom type="cylinder" contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" rgba=".85 .85 .85 1"/>
     </default>
     <default class="flap">
-      <!-- The toggle's flaps and flappers. ESTIMATE: friction 1.0, rubber (notebook p.244) on plastic -->
-      <geom contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" rgba=".3 .3 .3 1"/>
+      <!-- The toggle's flaps and flappers. ESTIMATE: friction 1.0, rubber (notebook p.244) on plastic
+           (this priority is above the toggles', so its solref is what a flap on a toggle uses: stiff, like theirs.
+           With MuJoCo's default 0.02 a flap sank 0.3 in into the bar and stuck there) -->
+      <geom contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" solref="0.004 1" rgba=".3 .3 .3 1"/>
     </default>
     <default class="wheel">
       <!-- Frictionless (condim 1, and priority 3, above the tiles' 2, so the tiles' friction isn't used) -->
@@ -384,10 +386,10 @@
 
       <!-- The toggle: its 9.80 in shaft and both flappers (hub, angle, two flat bars, three flaps each) (CAD).
            The chain 8T -> 16T turns it at half the ratchet axle's speed. Flaps: boxes from the CAD, rubber;
-           ESTIMATE friction 15.5 kg in^2/s^2 on the shaft. 0.157 kg, centre of mass (-0.06, -6.35, 12.91) -->
+           ESTIMATE friction 15.5 kg in^2/s^2 on the shaft. 0.158 kg, centre of mass (-0.06, -6.35, 12.91) -->
       <body name="flaps">
         <joint name="flaps" type="hinge" pos="0 -6.296 13.016" axis="1 0 0" frictionloss="15.5" damping="0.05"/>
-        <inertial pos="-0.0636 -6.3481 12.9085" mass="0.15695" fullinertia="0.054362 3.1761 3.2088 0.00054796 0.0010737 -0.0019859"/>
+        <inertial pos="-0.0633 -6.349 12.9072" mass="0.15766" fullinertia="0.055429 3.1992 3.2328 0.00055721 0.0010871 -0.002017"/>
         <geom name="flaps_flapper_angle_l" class="frame" type="mesh" mesh="robot_flaps_flapper_angle_l"/>
         <geom name="flaps_flapper_angle_r" class="frame" type="mesh" mesh="robot_flaps_flapper_angle_r"/>
         <geom name="flaps_flapper_bar_l1" class="frame" type="mesh" mesh="robot_flaps_flapper_bar_l1"/>
@@ -397,44 +399,134 @@
         <geom name="flaps_hub_l" class="frame" type="mesh" mesh="robot_flaps_hub_l"/>
         <geom name="flaps_hub_r" class="frame" type="mesh" mesh="robot_flaps_hub_r"/>
         <!-- The six rubber flaps. Each one's bolted end is on the flapper; its free end (past the angle and flat
-             bars) bends on a sprung hinge where it leaves the metal. ESTIMATE: stiffness 77.5 kg in^2/s^2
-             per radian (0.05 N m/rad), damping 0.1, folding up to 150 deg either way. The
+             bars) is a beam of 4 sprung hinges. ESTIMATE: stiffness 3EI/L 77.5 kg in^2/s^2 per radian
+             (0.05 N m/rad), so 103.33 on each hinge, each folding up to 75 deg either way. The
              engine replaces the stiffness from SIM3D_FLAP_STIFF -->
-        <geom name="flap_l1_root" class="flap" type="box" pos="-5.1939 -5.2455 12.601" size="0.3178 0.2505 0.0394"/>
+        <geom name="flap_l1_root" class="flap" type="box" pos="-5.1939 -5.1833 12.601" size="0.3178 0.3127 0.0394"/>
         <body name="flap_l1">
-          <joint name="flap_l1" type="hinge" pos="-5.1939 -4.995 12.601" axis="1 0 0" stiffness="77.5" damping="0.1" armature="0.002" limited="true" range="-150 150"/>
-          <inertial pos="-5.1939 -4.4975 12.601" mass="0.00095" fullinertia="7.8827e-05 3.2467e-05 0.00011031 0 0 0"/>
-          <geom name="flap_l1" class="flap" type="box" pos="-5.1939 -4.4975 12.601" size="0.3178 0.4975 0.0394"/>
+          <joint name="flap_l1" type="hinge" pos="-5.1939 -4.8706 12.601" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+          <inertial pos="-5.1939 -4.7462 12.601" mass="0.00024" fullinertia="1.3468e-06 8.1167e-06 9.2179e-06 0 0 0"/>
+          <geom name="flap_l1" class="flap" type="box" pos="-5.1939 -4.7462 12.601" size="0.3178 0.1244 0.0394"/>
+          <body name="flap_l1_2">
+            <joint name="flap_l1_2" type="hinge" pos="-5.1939 -4.6219 12.601" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+            <inertial pos="-5.1939 -4.4975 12.601" mass="0.00024" fullinertia="1.3468e-06 8.1167e-06 9.2179e-06 0 0 0"/>
+            <geom name="flap_l1_2" class="flap" type="box" pos="-5.1939 -4.4975 12.601" size="0.3178 0.1244 0.0394"/>
+            <body name="flap_l1_3">
+              <joint name="flap_l1_3" type="hinge" pos="-5.1939 -4.3731 12.601" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+              <inertial pos="-5.1939 -4.2487 12.601" mass="0.00024" fullinertia="1.3468e-06 8.1167e-06 9.2179e-06 0 0 0"/>
+              <geom name="flap_l1_3" class="flap" type="box" pos="-5.1939 -4.2487 12.601" size="0.3178 0.1244 0.0394"/>
+              <body name="flap_l1_4">
+                <joint name="flap_l1_4" type="hinge" pos="-5.1939 -4.1244 12.601" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+                <inertial pos="-5.1939 -4.0622 12.601" mass="0.00012" fullinertia="2.1441e-07 4.0583e-06 4.1499e-06 0 0 0"/>
+                <geom name="flap_l1_4" class="flap" type="box" pos="-5.1939 -4.0622 12.601" size="0.3178 0.0622 0.0394"/>
+              </body>
+            </body>
+          </body>
         </body>
-        <geom name="flap_l2_root" class="flap" type="box" pos="-5.1941 -7.3383 12.641" size="0.3178 0.2423 0.0394"/>
+        <geom name="flap_l2_root" class="flap" type="box" pos="-5.1941 -7.4015 12.641" size="0.3178 0.3055 0.0394"/>
         <body name="flap_l2">
-          <joint name="flap_l2" type="hinge" pos="-5.1941 -7.5806 12.641" axis="1 0 0" stiffness="77.5" damping="0.1" armature="0.002" limited="true" range="-150 150"/>
-          <inertial pos="-5.1941 -8.0863 12.641" mass="0.00097" fullinertia="8.2773e-05 3.3002e-05 0.00011478 0 0 0"/>
-          <geom name="flap_l2" class="flap" type="box" pos="-5.1941 -8.0863 12.641" size="0.3178 0.5057 0.0394"/>
+          <joint name="flap_l2" type="hinge" pos="-5.1941 -7.707 12.641" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+          <inertial pos="-5.1941 -7.8335 12.641" mass="0.00024" fullinertia="1.4104e-06 8.2505e-06 9.4111e-06 0 0 0"/>
+          <geom name="flap_l2" class="flap" type="box" pos="-5.1941 -7.8335 12.641" size="0.3178 0.1264 0.0394"/>
+          <body name="flap_l2_2">
+            <joint name="flap_l2_2" type="hinge" pos="-5.1941 -7.9599 12.641" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+            <inertial pos="-5.1941 -8.0863 12.641" mass="0.00024" fullinertia="1.4104e-06 8.2505e-06 9.4111e-06 0 0 0"/>
+            <geom name="flap_l2_2" class="flap" type="box" pos="-5.1941 -8.0863 12.641" size="0.3178 0.1264 0.0394"/>
+            <body name="flap_l2_3">
+              <joint name="flap_l2_3" type="hinge" pos="-5.1941 -8.2127 12.641" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+              <inertial pos="-5.1941 -8.3392 12.641" mass="0.00024" fullinertia="1.4104e-06 8.2505e-06 9.4111e-06 0 0 0"/>
+              <geom name="flap_l2_3" class="flap" type="box" pos="-5.1941 -8.3392 12.641" size="0.3178 0.1264 0.0394"/>
+              <body name="flap_l2_4">
+                <joint name="flap_l2_4" type="hinge" pos="-5.1941 -8.4656 12.641" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+                <inertial pos="-5.1941 -8.5288 12.641" mass="0.00012" fullinertia="2.2312e-07 4.1252e-06 4.2235e-06 0 0 0"/>
+                <geom name="flap_l2_4" class="flap" type="box" pos="-5.1941 -8.5288 12.641" size="0.3178 0.0632 0.0394"/>
+              </body>
+            </body>
+          </body>
         </body>
-        <geom name="flap_l3_root" class="flap" type="box" pos="-6.2126 -7.0458 12.601" size="0.2506 0.3178 0.0394"/>
+        <geom name="flap_l3_root" class="flap" type="box" pos="-6.2747 -7.0458 12.601" size="0.3127 0.3178 0.0394"/>
         <body name="flap_l3">
-          <joint name="flap_l3" type="hinge" pos="-6.4631 -7.0458 12.601" axis="0 1 0" stiffness="77.5" damping="0.1" armature="0.002" limited="true" range="-150 150"/>
-          <inertial pos="-6.9605 -7.0458 12.601" mass="0.00095" fullinertia="3.2464e-05 7.8803e-05 0.00011028 0 0 0"/>
-          <geom name="flap_l3" class="flap" type="box" pos="-6.9605 -7.0458 12.601" size="0.4975 0.3178 0.0394"/>
+          <joint name="flap_l3" type="hinge" pos="-6.5875 -7.0458 12.601" axis="0 1 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+          <inertial pos="-6.7118 -7.0458 12.601" mass="0.00024" fullinertia="8.1159e-06 1.3464e-06 9.2167e-06 0 0 0"/>
+          <geom name="flap_l3" class="flap" type="box" pos="-6.7118 -7.0458 12.601" size="0.1244 0.3178 0.0394"/>
+          <body name="flap_l3_2">
+            <joint name="flap_l3_2" type="hinge" pos="-6.8362 -7.0458 12.601" axis="0 1 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+            <inertial pos="-6.9605 -7.0458 12.601" mass="0.00024" fullinertia="8.1159e-06 1.3464e-06 9.2167e-06 0 0 0"/>
+            <geom name="flap_l3_2" class="flap" type="box" pos="-6.9605 -7.0458 12.601" size="0.1244 0.3178 0.0394"/>
+            <body name="flap_l3_3">
+              <joint name="flap_l3_3" type="hinge" pos="-7.0849 -7.0458 12.601" axis="0 1 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+              <inertial pos="-7.2093 -7.0458 12.601" mass="0.00024" fullinertia="8.1159e-06 1.3464e-06 9.2167e-06 0 0 0"/>
+              <geom name="flap_l3_3" class="flap" type="box" pos="-7.2093 -7.0458 12.601" size="0.1244 0.3178 0.0394"/>
+              <body name="flap_l3_4">
+                <joint name="flap_l3_4" type="hinge" pos="-7.3336 -7.0458 12.601" axis="0 1 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+                <inertial pos="-7.3958 -7.0458 12.601" mass="0.00012" fullinertia="4.0579e-06 2.1436e-07 4.1495e-06 0 0 0"/>
+                <geom name="flap_l3_4" class="flap" type="box" pos="-7.3958 -7.0458 12.601" size="0.0622 0.3178 0.0394"/>
+              </body>
+            </body>
+          </body>
         </body>
-        <geom name="flap_r1_root" class="flap" type="box" pos="5.1939 -5.2455 12.601" size="0.3178 0.2505 0.0394"/>
+        <geom name="flap_r1_root" class="flap" type="box" pos="5.1939 -5.1833 12.601" size="0.3178 0.3127 0.0394"/>
         <body name="flap_r1">
-          <joint name="flap_r1" type="hinge" pos="5.1939 -4.995 12.601" axis="1 0 0" stiffness="77.5" damping="0.1" armature="0.002" limited="true" range="-150 150"/>
-          <inertial pos="5.1939 -4.4975 12.601" mass="0.00095" fullinertia="7.8827e-05 3.2467e-05 0.00011031 0 0 0"/>
-          <geom name="flap_r1" class="flap" type="box" pos="5.1939 -4.4975 12.601" size="0.3178 0.4975 0.0394"/>
+          <joint name="flap_r1" type="hinge" pos="5.1939 -4.8706 12.601" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+          <inertial pos="5.1939 -4.7462 12.601" mass="0.00024" fullinertia="1.3468e-06 8.1167e-06 9.2179e-06 0 0 0"/>
+          <geom name="flap_r1" class="flap" type="box" pos="5.1939 -4.7462 12.601" size="0.3178 0.1244 0.0394"/>
+          <body name="flap_r1_2">
+            <joint name="flap_r1_2" type="hinge" pos="5.1939 -4.6219 12.601" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+            <inertial pos="5.1939 -4.4975 12.601" mass="0.00024" fullinertia="1.3468e-06 8.1167e-06 9.2179e-06 0 0 0"/>
+            <geom name="flap_r1_2" class="flap" type="box" pos="5.1939 -4.4975 12.601" size="0.3178 0.1244 0.0394"/>
+            <body name="flap_r1_3">
+              <joint name="flap_r1_3" type="hinge" pos="5.1939 -4.3731 12.601" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+              <inertial pos="5.1939 -4.2487 12.601" mass="0.00024" fullinertia="1.3468e-06 8.1167e-06 9.2179e-06 0 0 0"/>
+              <geom name="flap_r1_3" class="flap" type="box" pos="5.1939 -4.2487 12.601" size="0.3178 0.1244 0.0394"/>
+              <body name="flap_r1_4">
+                <joint name="flap_r1_4" type="hinge" pos="5.1939 -4.1244 12.601" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+                <inertial pos="5.1939 -4.0622 12.601" mass="0.00012" fullinertia="2.1441e-07 4.0583e-06 4.1499e-06 0 0 0"/>
+                <geom name="flap_r1_4" class="flap" type="box" pos="5.1939 -4.0622 12.601" size="0.3178 0.0622 0.0394"/>
+              </body>
+            </body>
+          </body>
         </body>
-        <geom name="flap_r2_root" class="flap" type="box" pos="5.1941 -7.3383 12.641" size="0.3178 0.2423 0.0394"/>
+        <geom name="flap_r2_root" class="flap" type="box" pos="5.1941 -7.4015 12.641" size="0.3178 0.3055 0.0394"/>
         <body name="flap_r2">
-          <joint name="flap_r2" type="hinge" pos="5.1941 -7.5806 12.641" axis="1 0 0" stiffness="77.5" damping="0.1" armature="0.002" limited="true" range="-150 150"/>
-          <inertial pos="5.1941 -8.0863 12.641" mass="0.00097" fullinertia="8.2773e-05 3.3002e-05 0.00011478 0 0 0"/>
-          <geom name="flap_r2" class="flap" type="box" pos="5.1941 -8.0863 12.641" size="0.3178 0.5057 0.0394"/>
+          <joint name="flap_r2" type="hinge" pos="5.1941 -7.707 12.641" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+          <inertial pos="5.1941 -7.8335 12.641" mass="0.00024" fullinertia="1.4104e-06 8.2505e-06 9.4111e-06 0 0 0"/>
+          <geom name="flap_r2" class="flap" type="box" pos="5.1941 -7.8335 12.641" size="0.3178 0.1264 0.0394"/>
+          <body name="flap_r2_2">
+            <joint name="flap_r2_2" type="hinge" pos="5.1941 -7.9599 12.641" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+            <inertial pos="5.1941 -8.0863 12.641" mass="0.00024" fullinertia="1.4104e-06 8.2505e-06 9.4111e-06 0 0 0"/>
+            <geom name="flap_r2_2" class="flap" type="box" pos="5.1941 -8.0863 12.641" size="0.3178 0.1264 0.0394"/>
+            <body name="flap_r2_3">
+              <joint name="flap_r2_3" type="hinge" pos="5.1941 -8.2127 12.641" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+              <inertial pos="5.1941 -8.3392 12.641" mass="0.00024" fullinertia="1.4104e-06 8.2505e-06 9.4111e-06 0 0 0"/>
+              <geom name="flap_r2_3" class="flap" type="box" pos="5.1941 -8.3392 12.641" size="0.3178 0.1264 0.0394"/>
+              <body name="flap_r2_4">
+                <joint name="flap_r2_4" type="hinge" pos="5.1941 -8.4656 12.641" axis="1 0 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+                <inertial pos="5.1941 -8.5288 12.641" mass="0.00012" fullinertia="2.2312e-07 4.1252e-06 4.2235e-06 0 0 0"/>
+                <geom name="flap_r2_4" class="flap" type="box" pos="5.1941 -8.5288 12.641" size="0.3178 0.0632 0.0394"/>
+              </body>
+            </body>
+          </body>
         </body>
-        <geom name="flap_r3_root" class="flap" type="box" pos="6.2126 -7.0461 12.601" size="0.2506 0.3178 0.0394"/>
+        <geom name="flap_r3_root" class="flap" type="box" pos="6.2747 -7.0461 12.601" size="0.3127 0.3178 0.0394"/>
         <body name="flap_r3">
-          <joint name="flap_r3" type="hinge" pos="6.4631 -7.0461 12.601" axis="0 1 0" stiffness="77.5" damping="0.1" armature="0.002" limited="true" range="-150 150"/>
-          <inertial pos="6.9605 -7.0461 12.601" mass="0.00095" fullinertia="3.2464e-05 7.8803e-05 0.00011028 0 0 0"/>
-          <geom name="flap_r3" class="flap" type="box" pos="6.9605 -7.0461 12.601" size="0.4975 0.3178 0.0394"/>
+          <joint name="flap_r3" type="hinge" pos="6.5875 -7.0461 12.601" axis="0 1 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+          <inertial pos="6.7118 -7.0461 12.601" mass="0.00024" fullinertia="8.1159e-06 1.3464e-06 9.2167e-06 0 0 0"/>
+          <geom name="flap_r3" class="flap" type="box" pos="6.7118 -7.0461 12.601" size="0.1244 0.3178 0.0394"/>
+          <body name="flap_r3_2">
+            <joint name="flap_r3_2" type="hinge" pos="6.8362 -7.0461 12.601" axis="0 1 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+            <inertial pos="6.9605 -7.0461 12.601" mass="0.00024" fullinertia="8.1159e-06 1.3464e-06 9.2167e-06 0 0 0"/>
+            <geom name="flap_r3_2" class="flap" type="box" pos="6.9605 -7.0461 12.601" size="0.1244 0.3178 0.0394"/>
+            <body name="flap_r3_3">
+              <joint name="flap_r3_3" type="hinge" pos="7.0849 -7.0461 12.601" axis="0 1 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+              <inertial pos="7.2093 -7.0461 12.601" mass="0.00024" fullinertia="8.1159e-06 1.3464e-06 9.2167e-06 0 0 0"/>
+              <geom name="flap_r3_3" class="flap" type="box" pos="7.2093 -7.0461 12.601" size="0.1244 0.3178 0.0394"/>
+              <body name="flap_r3_4">
+                <joint name="flap_r3_4" type="hinge" pos="7.3336 -7.0461 12.601" axis="0 1 0" stiffness="103.334" damping="0.1343" armature="0.0005" limited="true" range="-75 75"/>
+                <inertial pos="7.3958 -7.0461 12.601" mass="0.00012" fullinertia="4.0579e-06 2.1436e-07 4.1495e-06 0 0 0"/>
+                <geom name="flap_r3_4" class="flap" type="box" pos="7.3958 -7.0461 12.601" size="0.0622 0.3178 0.0394"/>
+              </body>
+            </body>
+          </body>
         </body>
       </body>
     </body>
