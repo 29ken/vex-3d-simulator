@@ -230,6 +230,25 @@ def check_numbers(robot, says):
     return notes
 
 
+def not_simulated(code):
+    """What the code uses that this simulator has nothing behind"""
+    text = ''
+    for top in ('include', 'src'):
+        for folder, dirs, files in os.walk(os.path.join(code, top)):
+            dirs[:] = [d for d in dirs if d not in ('pros', 'rw', 'okapi', 'liblvgl', 'lemlib')]
+            for f in files:
+                if f.endswith(('.h', '.hpp', '.c', '.cpp')) and f != 'api.h':
+                    t = open(os.path.join(folder, f), errors='replace').read()
+                    text += re.sub(r'//[^\n]*|/\*.*?\*/', '', t, flags=re.S)
+    notes = []
+    for pattern, what in ((r'\b(?:Pneumatics|DigitalOut|ADIDigitalOut)\s+\w+\s*[({=]', 'pneumatics: the code\'s cylinders are switched, but nothing on the robot moves with them'),
+                          (r'\bRotation\s+\w+\s*[({=]', 'rotation sensors: they don\'t follow the shafts they are on, so code that steers by one won\'t work here'),
+                          (r'\bOptical\s+\w+\s*[({=]', 'optical sensors: they see nothing')):
+        if re.search(pattern, text):
+            notes.append('Not simulated: ' + what + '.')
+    return notes
+
+
 def write(path, wires):
     with open(path, 'w') as f:
         f.write('# Which code port is on which motor of the CAD (mechanisms.txt), and its sign: -1 if the code\'s + is the motor\'s -.\n'

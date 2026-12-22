@@ -899,6 +899,7 @@ def write_map(folder, model, source, channels):
                     'range': [round(math.degrees(v) if j.type == 'hinge' else v, 2) for v in j.range] if j.range else None, 'rotor': j.G.is_rotor} for j in model.joints],
         'channels': [{'name': n, 'body': model.names[id(model.body_of(G))], 'terms': e} for n, G, e in channels],
         'moves': [{**t, 'rows': [[round(v, 4), {k: round(x, 4) for k, x in q.items() if abs(x) > 1e-5}] for v, q in t['rows']]} for t in model.tables],
+        'cad': robot.path, 'bends': [{'name': b['name'], 'body': model.names[id(b['body'])]} for b in model.bends.values()],
         'motors': [], 'wheels': [{'name': w['body'].name, 'side': w['side'], 'at': r3(w['at']), 'radius': round(w['r'], 4), 'kind': w['kind']} for w in robot.wheels],
         'ratchets': [{'name': r['driven'].name, 'shaft': r['shaft'].name, 'clicks': r['clicks']} for r in model.ratchets],
         'lifts': [{'winch': s['winch'].name, 'stages': [j.G.name for j in st], 'spool_radius': model.spool(), 'in_per_deg': round(model.spool() * math.pi / 180 * len(st), 5)}
@@ -930,6 +931,7 @@ def build(cad, folder, fixes=None, say=print):
     import cadread
     fixes = fixes or {}
     robot = recognise.read(cad, fixes, say)
+    robot.path = os.path.abspath(cad)
     say('Working out how far things can move...')
     model = Model(robot, fixes)
     find_ratchets(model)

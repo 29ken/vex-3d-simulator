@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Robot simulator</title>
+<style>
+  :root {
+    --bg: #f5f6f8; --panel: #ffffff; --text: #1c2230; --muted: #5f6878; --line: #d8dde6; --accent: #1f6feb; --accent-text: #ffffff;
+    --good: #2b8a3e; --warn: #b35900; --bad: #c92a2a; --scene: #dfe3ea; --floor: #c3c8d2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #11141a; --panel: #1a1f28; --text: #e5e8ee; --muted: #98a1b0; --line: #2b3240; --accent: #5ea8ff; --accent-text: #0b1018;
+      --good: #63d47a; --warn: #ffb35c; --bad: #ff6b6b; --scene: #151920; --floor: #343c4a; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { padding: 12px 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  h1 { font-size: 17px; margin: 0 8px 0 0; }
+  main { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(360px, 1fr); gap: 16px; padding: 16px; align-items: start; }
+  @media (max-width: 980px) { main { grid-template-columns: minmax(0, 1fr); } .left { position: static !important; } }
+  .left { position: sticky; top: 16px; display: grid; gap: 12px; }
+  .right { display: grid; gap: 12px; min-width: 0; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+  .card h2 { font-size: 15px; margin: 0 0 8px; }
+  .card h3 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); font-weight: 600; }
+  button, select, input { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; }
+  button { cursor: pointer; }
+  button.main { background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 600; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button.on { border-color: var(--accent); color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input[type=range] { width: 100%; accent-color: var(--accent); padding: 0; }
+  input.num { width: 74px; padding: 3px 6px; }
+  input.wide { flex: 1 1 200px; min-width: 0; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .muted { color: var(--muted); } .small { font-size: 12.5px; }
+  .bad { color: var(--bad); } .warn { color: var(--warn); } .good { color: var(--good); }
+  #view { width: 100%; height: min(58vh, 620px); display: block; touch-action: none; border-radius: 6px; cursor: grab; }
+  iframe { width: 100%; height: 82vh; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+  .sliders { display: grid; grid-template-columns: minmax(90px, auto) 1fr 62px; gap: 4px 12px; align-items: center; margin-top: 10px; }
+  .sliders span:nth-child(3n) { text-align: right; font-variant-numeric: tabular-nums; }
+  ul.notes { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+  table { border-collapse: collapse; width: 100%; }
+  th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12.5px; }
+  th, td { padding: 5px 8px 5px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .scroll { overflow-x: auto; }
+  .part { border-top: 1px solid var(--line); padding: 8px 0; display: grid; gap: 6px; }
+  .part label, .field { display: inline-flex; align-items: center; gap: 6px; }
+  pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.45 ui-monospace, Menlo, Consolas, monospace; max-height: 420px; overflow-y: auto; }
+  #drop { border: 2px dashed var(--line); border-radius: 12px; padding: 64px 20px; text-align: center; margin: 16px; }
+  #drop.over, body.over #drop { border-color: var(--accent); }
+  #drop h2 { font-size: 20px; margin: 0 0 6px; }
+  #job { margin: 12px 16px 0; }
+  .bar { height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 8px; }
+  .bar i { display: block; height: 100%; width: 30%; background: var(--accent); animation: go 1.4s ease-in-out infinite alternate; }
+  @keyframes go { from { margin-left: 0; } to { margin-left: 70%; } }
+  @media (prefers-reduced-motion: reduce) { .bar i { animation: none; width: 100%; opacity: 0.5; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Robot simulator</h1>
+  <select id="pick" aria-label="Robot" hidden></select>
+  <button id="add">Add a robot's CAD</button>
+  <input id="file" type="file" accept=".step,.stp,.glb" hidden>
+</header>
+
+<section id="job" class="card" hidden aria-live="polite">
+  <div class="row"><strong id="job-what"></strong><span class="muted" id="job-line"></span><button id="job-stop">Stop</button><button id="job-close" hidden>Close</button></div>
+  <div class="bar" id="job-bar"><i></i></div>
+  <pre id="job-text" hidden style="margin-top:8px"></pre>
+</section>
+
+<section id="drop" hidden>
+  <h2>Drop your robot's CAD here</h2>
+  <p class="muted">The whole robot as one STEP file. In Fusion: File, Export, type STEP. In Onshape: right-click the assembly, Export, STEP.<br>It takes about a minute to work out what moves.</p>
+  <button class="main" id="drop-pick">Choose a file</button>
+</section>
+
+<main id="main" hidden>
+  <div class="left">
+    <div class="card">
+      <div class="row" style="margin-bottom:8px">
+        <button id="tab-robot" class="on">Robot</button><button id="tab-replay" disabled>Last run</button>
+        <a id="replay-link" class="small" target="_blank" hidden>Open the run in its own tab</a>
+        <span class="muted small" id="view-note" style="margin-left:auto"></span>
+      </div>
+      <div id="robot-pane">
+        <canvas id="view" aria-label="The robot in 3D"></canvas>
+        <div class="sliders" id="sliders"></div>
+        <p class="muted small" style="margin:8px 0 0">Drag to turn, scroll to zoom. The sliders move each mechanism with everything that is geared, chained or strung to it.</p>
+      </div>
+      <iframe id="replay" title="The run" hidden></iframe>
+    </div>
+  </div>
+
+  <div class="right">
+    <section class="card">
+      <h2>1. Check the robot</h2>
+      <div id="facts"></div>
+      <h3>What to check</h3>
+      <ul class="notes small" id="notes"></ul>
+      <h3>Put things right</h3>
+      <p class="muted small" style="margin:0 0 4px">Only what the CAD got wrong or can't show. Leave a box empty to use what was found. Point at a mechanism to light it up.</p>
+      <div id="parts"></div>
+      <div class="row" style="margin-top:8px"><button id="rebuild" class="main" disabled>Build again with these</button><span class="small muted" id="rebuild-note"></span></div>
+    </section>
+
+    <section class="card">
+      <h2>2. Put in the code</h2>
+      <p class="muted small" style="margin:0 0 8px">The PROS project's folder: the one with src and include in it.</p>
+      <div class="row"><input class="wide" id="code" aria-label="Code folder" spellcheck="false"><button id="check">Read the code</button></div>
+      <div id="wiring" hidden>
+        <h3>Which port is which motor</h3>
+        <div class="scroll"><table><thead><tr><th>Motor in the CAD</th><th>Port</th><th>Turned round</th><th>Matched</th></tr></thead><tbody id="wires"></tbody></table></div>
+        <div class="row" style="margin-top:8px"><button id="save-wires" disabled>Use these ports</button></div>
+        <div id="wire-notes-box" hidden><h3>What to check</h3><ul class="notes small" id="wire-notes"></ul></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>3. Run an auton</h2>
+      <div class="row">
+        <label class="field">Auton <select id="auton"></select></label>
+        <label class="field">Starts at <input id="start" size="18" placeholder="X, Y, HEADING" spellcheck="false"></label>
+        <label class="field">Seconds <input id="time" class="num" type="number" min="1" max="120" placeholder="15"></label>
+      </div>
+      <p class="muted small" style="margin:6px 0 8px">X and Y in inches from the middle of the field, heading in degrees (0 faces +Y, 90 faces +X).</p>
+      <div class="row"><button class="main" id="run">Run it</button><button id="spread">How sure is it?</button></div>
+      <p class="muted small" style="margin:6px 0 0">"How sure is it?" runs it 12 times with the numbers nobody has measured moved about, and says what comes out the same.</p>
+      <pre id="said" hidden style="margin-top:10px"></pre>
+    </section>
+
+    <section class="card">
+      <h2>4. Make it match the real robot</h2>
+      <p class="muted small" style="margin:0 0 8px">Put in the log of a real run of the same auton (run_NNN.csv from the SD card, or a CSV with the columns t, x, y, heading). The simulator runs it beside the log and works out the wheel grip that matches best. How far the lift rises per motor degree takes a ruler: put it in under step 1.</p>
+      <div class="row"><button id="log-pick">Choose a log</button><span id="log-name" class="muted small">none chosen</span><input id="log" type="file" accept=".csv" hidden>
+        <button id="compare" disabled>Compare</button><button id="fit" disabled>Compare and fit</button></div>
+      <p class="small" id="measured" style="margin:8px 0 0"></p>
+      <pre id="compared" hidden style="margin-top:10px"></pre>
+    </section>
+  </div>
+</main>
+
+<script src="/three.min.js"></script>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+let R = null;            // the robot shown: /api/robot's answer
+let logName = null, job = null;
+
+async function get(url) {
+  const r = await fetch(url), d = await r.json();
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+async function post(url, data) {
+  const file = data instanceof Blob;
+  const r = await fetch(url, { method: 'POST', headers: { 'X-Sim3d': '1', 'Content-Type': file ? 'application/octet-stream' : 'application/json' }, body: file ? data : JSON.stringify(data) });
+  const d = await r.json();
+  if (!r.ok) throw new Error(d.error || r.statusText);
+  return d;
+}
+
+// ---- One job at a time: what it is doing, and what came of it
+const WHAT = { build: 'Reading the CAD', check: 'Reading the code', run: 'Running the auton', spread: 'Running it many times', compare: 'Comparing with the real run' };
+function busy(on) {
+  for (const id of ['add', 'check', 'run', 'spread', 'log-pick']) $(id).disabled = on;
+  for (const id of ['compare', 'fit']) $(id).disabled = on || !logName;
+  $('rebuild').disabled = on || !$('rebuild').dataset.changed;
+  $('save-wires').disabled = on || !$('save-wires').dataset.changed;
+}
+function showJob(title, line, state) {
+  $('job').hidden = false;
+  $('job-what').textContent = title;
+  $('job-line').textContent = line;
+  $('job-bar').hidden = $('job-stop').hidden = state !== 'working';
+  $('job-close').hidden = state === 'working';
+  if (state === 'working') $('job-text').hidden = true;
+}
+function failed(title, text) {
+  showJob(title, '', 'failed');
+  $('job-text').hidden = false;
+  $('job-text').textContent = text;
+  $('job').scrollIntoView({ block: 'nearest' });
+}
+async function follow(started) {
+  job = started;
+  busy(true);
+  const lines = [...started.lines];
+  let upto = started.upto, now = started;
+  try {
+    while (now.state === 'working') {
+      showJob(WHAT[now.what] || now.what, (lines.filter(l => l.trim()).pop() || '').trim() + '  ' + Math.round(now.seconds) + ' s', 'working');
+      await new Promise(r => setTimeout(r, 500));
+      now = await get('/api/job?id=' + started.id + '&since=' + upto);
+      lines.push(...now.lines);
+      upto = now.upto;
+    }
+  } finally { job = null; busy(false); }
+  if (now.state === 'done') { $('job').hidden = true; return now.result; }
+  if (now.state === 'stopped') { $('job').hidden = true; return null; }
+  failed((WHAT[now.what] || now.what) + ' didn\'t work', lines.slice(-40).join('\n'));
+  return null;
+}
+async function go(title, work) {
+  try { return await work(); } catch (e) { failed(title + ' didn\'t work', e.message); return null; }
+}
+$('job-stop').onclick = () => job && post('/api/stop', { id: job.id });
+$('job-close').onclick = () => { $('job').hidden = true; };
+
+// ---- Robots
+async function list(show) {
+  const d = await get('/api/robots');
+  const pick = $('pick');
+  pick.replaceChildren(...d.robots.map(r => el('option', { value: r.name, textContent: r.name.replace(/_/g, ' ') })));
+  pick.hidden = d.robots.length === 0;
+  $('drop').hidden = d.robots.length > 0;
+  const name = show || (d.robots.find(r => r.name === location.hash.slice(1)) || d.robots[0] || {}).name;
+  if (name) { pick.value = name; await open(name); } else $('main').hidden = true;
+  return d.job;
+}
+async function open(name) {
+  R = await get('/api/robot?name=' + encodeURIComponent(name));
+  location.hash = name;
+  $('main').hidden = false;
+  facts();
+  corrections();
+  code();
+  pane('robot');
+  $('tab-replay').disabled = true;
+  $('replay-link').hidden = true;
+  $('said').hidden = $('compared').hidden = true;
+  await scene.load(name);
+}
+async function addCad(file) {
+  await go('Adding the robot', async () => {
+    if (/\.csv$/i.test(file.name)) return addLog(file);
+    showJob('Copying ' + file.name, '', 'working');
+    const done = await follow(await post('/api/add?name=' + encodeURIComponent(file.name), file));
+    if (done) await list(done.robot);
+  });
+}
+$('pick').onchange = () => go('Opening the robot', () => open($('pick').value));
+$('add').onclick = $('drop-pick').onclick = () => $('file').click();
+$('file').onchange = e => { if (e.target.files[0]) addCad(e.target.files[0]); e.target.value = ''; };
+addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('over'); });
+addEventListener('dragleave', () => document.body.classList.remove('over'));
+addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('over'); if (e.dataTransfer.files[0] && !job) addCad(e.dataTransfer.files[0]); });
+
+// ---- 1. The robot
+function facts() {
+  const m = R.map, drive = m.motors.filter(x => x.role === 'drive');
+  const watts = m.motors.reduce((a, x) => a + x.watts, 0);
+  const about = [
+    (m.kg / 0.45359237).toFixed(1) + ' lb (' + m.kg.toFixed(2) + ' kg)' + ((R.fixes.total_kg) ? ', as weighed' : ', from the CAD'),
+    m.wheels.length + ' drive wheels, ' + (2 * m.wheels[0].radius).toFixed(2) + ' in, turned by ' + drive.length + ' motors',
+    m.motors.length + ' motors in all, ' + watts + ' W' + (watts > 88 ? ' (more than VEX\'s 88 W limit)' : ''),
+  ];
+  $('facts').replaceChildren(...about.map(t => el('div', { textContent: t })));
+  $('notes').replaceChildren(...(m.notes.length ? m.notes : ['Nothing was left in doubt.']).map(n => el('li', { textContent: n })));
+}
+
+const F = () => JSON.parse(JSON.stringify(R.fixes || {}));
+let edit = {};
+function changed() {
+  $('rebuild').dataset.changed = '1';
+  $('rebuild').disabled = !!job;
+  $('rebuild-note').textContent = '';
+}
+function number(value, hint, label, set) {
+  const i = el('input', { type: 'number', step: 'any', className: 'num', value: value ?? '', placeholder: hint ?? '' });
+  i.setAttribute('aria-label', label);
+  i.oninput = () => { set(i.value === '' ? null : parseFloat(i.value)); changed(); };
+  return i;
+}
+function tick(on, text, set) {
+  const i = el('input', { type: 'checkbox', checked: !!on });
+  i.onchange = () => { set(i.checked); changed(); };
+  return el('label', {}, i, text);
+}
+function corrections() {
+  edit = F();
+  delete $('rebuild').dataset.changed;
+  $('rebuild').disabled = true;
+  const box = $('parts'), m = R.map;
+  box.replaceChildren();
+  const part = (title, id, ...kids) => {
+    const p = el('div', { className: 'part' }, el('strong', { textContent: title }), ...kids);
+    if (id) { p.onmouseenter = () => scene.light(id); p.onmouseleave = () => scene.light(null); }
+    box.append(p);
+  };
+  const joint = name => { edit.joints = edit.joints || {}; return (edit.joints[name] = edit.joints[name] || {}); };
+  const range = (name, k, v, found) => { const j = joint(name); const r = j.range || [...found]; r[k] = v ?? found[k]; j.range = r; };
+  part('Whole robot', null, el('div', { className: 'row' },
+    el('label', { className: 'field' }, 'Weighs', number(edit.total_kg, m.kg.toFixed(2), 'Weight in kg', v => { edit.total_kg = v; }), 'kg'),
+    tick(edit.front_other_end, 'its front is the other end', v => { edit.front_other_end = v || undefined; })));
+  for (const l of m.lifts) {
+    const L = edit.lift || {};
+    part('Lift (' + l.stages.length + ' stages, string on ' + l.winch + ')', null, el('div', { className: 'row' },
+      el('label', { className: 'field' }, 'Rises', number(L.in_per_deg, l.in_per_deg, 'Inches the lift rises per motor degree', v => { edit.lift = v ? { ...edit.lift, in_per_deg: v } : undefined; }), 'in per motor degree')));
+  }
+  const inLift = new Set(m.lifts.flatMap(l => l.stages.slice(1)));
+  for (const j of m.joints) {
+    const f = (edit.joints || {})[j.label] || {}, unit = j.type === 'slide' ? 'in' : 'deg', rows = [];
+    if (j.rotor ? false : !inLift.has(j.label)) {
+      const found = j.range || [-180, 180];
+      rows.push(el('label', { className: 'field' }, 'Goes from', number(f.range && f.range[0], found[0], j.label + ' lowest', v => range(j.label, 0, v, found)),
+        'to', number(f.range && f.range[1], found[1], j.label + ' highest', v => range(j.label, 1, v, found)), unit));
+    }
+    if (inLift.has(j.label)) continue;
+    rows.push(el('label', { className: 'field' }, 'starts at', number(f.start, 0, j.label + ' at the start', v => { joint(j.label).start = v ?? undefined; }), unit));
+    if (j.rotor) {
+      const s = el('select', {}, ...[['', 'turns both ways'], ['+', 'only turns +'], ['-', 'only turns \u2212']].map(([v, t]) => el('option', { value: v, textContent: t })));
+      s.value = f.one_way || '';
+      s.setAttribute('aria-label', j.label + ' one way');
+      s.onchange = () => { joint(j.label).one_way = s.value || undefined; changed(); };
+      rows.push(s);
+    }
+    const fixed = new Set(edit.fixed || []);
+    rows.push(tick(fixed.has(j.label), 'doesn\'t move', v => { const s = new Set(edit.fixed || []); v ? s.add(j.label) : s.delete(j.label); edit.fixed = s.size ? [...s] : undefined; }));
+    part(j.label, j.name, el('div', { className: 'row' }, ...rows));
+  }
+  for (const name of edit.fixed || []) {
+    if (!m.joints.some(j => j.label === name)) part(name, null, el('div', { className: 'row' },
+      tick(true, 'doesn\'t move', v => { const s = new Set(edit.fixed || []); v ? s.add(name) : s.delete(name); edit.fixed = s.size ? [...s] : undefined; })));
+  }
+  for (const r of m.ratchets) {
+    part('Ratchet: ' + r.name, null, el('div', { className: 'row' }, tick((edit.ratchets || {})[r.name] === 'other way', 'its pawls catch the other way',
+      v => { edit.ratchets = { ...edit.ratchets, [r.name]: v ? 'other way' : undefined }; })));
+  }
+  const known = edit.measured || {};
+  $('measured').textContent = Object.keys(known).length ? 'Fitted to a real run: ' + Object.entries(known).map(([k, v]) => k.replace(/_/g, ' ') + ' ' + v).join(', ') + '.'
+    : 'Nothing has been fitted to a real run yet: wheel grip and friction are estimates.';
+}
+$('rebuild').onclick = () => go('Building', async () => {
+  const done = await follow(await post('/api/build', { robot: R.name, fixes: edit }));
+  if (done) await list(R.name);
+});
+
+// ---- 2. The code
+function code() {
+  $('code').value = R.app.code;
+  autons();
+  wiring();
+}
+function autons() {
+  const names = R.wiring && R.wiring.says.autons.length ? R.wiring.says.autons : ['autonomous'];
+  const was = $('auton').value;
+  $('auton').replaceChildren(...names.map(n => el('option', { value: n, textContent: n })));
+  if (names.includes(was)) $('auton').value = was;
+  startOf();
+}
+const startOf = () => { const n = $('auton').value; $('start').value = R.app.starts[n] || R.routes[n] || ''; };
+$('auton').onchange = startOf;
+let motors = {};
+function wiring() {
+  const w = R.wiring;
+  $('wiring').hidden = !w;
+  delete $('save-wires').dataset.changed;
+  $('save-wires').disabled = true;
+  if (!w) return;
+  motors = F().motors || {};
+  const touch = () => { $('save-wires').dataset.changed = '1'; $('save-wires').disabled = !!job; };
+  const on = Object.fromEntries(w.wires.map(x => [x.motor, x]));
+  $('wires').replaceChildren(...R.map.motors.map(m => {
+    const now = on[m.id] || {};
+    const port = el('select', {}, el('option', { value: '0', textContent: 'none' }), ...w.says.motors.map(p => el('option', { value: p.port, textContent: p.port + (p.reversed ? ' (reversed)' : '') })));
+    port.value = now.port || 0;
+    port.setAttribute('aria-label', 'Port for ' + m.moves.join(', '));
+    port.onchange = () => { motors[m.id] = { ...motors[m.id], port: +port.value }; touch(); };
+    const flip = el('input', { type: 'checkbox', checked: !!(motors[m.id] || {}).flip });
+    flip.setAttribute('aria-label', 'Turn round the motor for ' + m.moves.join(', '));
+    flip.onchange = () => { motors[m.id] = { ...motors[m.id], flip: flip.checked || undefined }; touch(); };
+    const tr = el('tr', {}, el('td', { textContent: m.moves.join(', ') + ' (' + (m.side ? m.side + ' drive, ' : '') + m.watts + ' W' + (m.guessed ? ', not in the CAD' : '') + ')' }),
+      el('td', {}, port), el('td', {}, flip), el('td', { className: 'small ' + (now.how === 'a guess' || !now.port ? 'warn' : 'muted'), textContent: now.port ? now.how : 'nothing runs it' }));
+    tr.onmouseenter = () => scene.light(m.side ? m.body : Object.keys(m.joints)[0]);
+    tr.onmouseleave = () => scene.light(null);
+    return tr;
+  }));
+  $('wire-notes-box').hidden = !w.notes.length;
+  $('wire-notes').replaceChildren(...w.notes.map(n => el('li', { textContent: n })));
+}
+async function read(started) {
+  const done = await follow(await started);
+  if (!done) return;
+  const fresh = await get('/api/robot?name=' + R.name);
+  Object.assign(R, { wiring: fresh.wiring, routes: fresh.routes, app: fresh.app, fixes: fresh.fixes });
+  code();
+}
+$('check').onclick = () => go('Reading the code', () => read(post('/api/check', { robot: R.name, code: $('code').value })));
+$('save-wires').onclick = () => go('Changing the ports', () => read(post('/api/motors', { robot: R.name, code: $('code').value, motors })));
+
+// ---- 3. Runs
+const ask = () => ({ robot: R.name, code: $('code').value, auton: $('auton').value, start: $('start').value, time: $('time').value || null });
+$('run').onclick = () => go('Running it', async () => {
+  const done = await follow(await post('/api/run', ask()));
+  if (!done) return;
+  $('replay').src = done.page;
+  $('replay-link').href = done.page;
+  $('tab-replay').disabled = false;
+  pane('replay');
+  $('said').hidden = false;
+  $('said').textContent = done.text.trim();
+  R.app.starts[$('auton').value] = $('start').value;
+});
+$('spread').onclick = () => go('Running it', async () => {
+  const done = await follow(await post('/api/spread', ask()));
+  if (done) { $('said').hidden = false; $('said').textContent = done.text.trim(); }
+});
+function pane(which) {
+  const run = which === 'replay';
+  $('robot-pane').hidden = run;
+  $('replay').hidden = !run;
+  $('replay-link').hidden = !run;
+  $('tab-robot').classList.toggle('on', !run);
+  $('tab-replay').classList.toggle('on', run);
+  if (!run) scene.draw();
+}
+$('tab-robot').onclick = () => pane('robot');
+$('tab-replay').onclick = () => pane('replay');
+
+// ---- 4. Beside a real run
+async function addLog(file) {
+  const d = await post('/api/add?name=' + encodeURIComponent(file.name), file);
+  logName = d.log;
+  $('log-name').textContent = logName;
+  busy(!!job);
+}
+$('log-pick').onclick = () => $('log').click();
+$('log').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) go('Adding the log', () => addLog(f)); };
+const compare = fit => go('Comparing', async () => {
+  const done = await follow(await post('/api/compare', { ...ask(), log: logName, fit }));
+  if (!done) return;
+  $('compared').hidden = false;
+  $('compared').textContent = done.text.trim();
+  R.fixes = done.fixes;
+  corrections();
+});
+$('compare').onclick = () => compare(false);
+$('fit').onclick = () => compare(true);
+
+// ---- The robot in 3D, its joints on sliders
+const scene = (() => {
+  const canvas = $('view');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  const S = new THREE.Scene();
+  S.add(new THREE.HemisphereLight(0xffffff, 0x667080, 1.6));
+  const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+  sun.position.set(-60, 90, 160);
+  S.add(sun);
+  const camera = new THREE.PerspectiveCamera(35, 1, 1, 1000);
+  camera.up.set(0, 0, 1);
+  const eye = { yaw: 0.9, pitch: 0.4, dist: 50, at: new THREE.Vector3(0, 0, 7) };
+  let root = null, loading = 0, joints = {}, spins = [], meshes = [], values = {}, asked = 0;
+  const linear = new Float32Array(256).map((_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
+
+  function draw() {
+    if (asked) return;
+    asked = requestAnimationFrame(() => {
+      asked = 0;
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      const size = renderer.getSize(new THREE.Vector2());
+      if (size.x !== w || size.y !== h) renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      const c = Math.cos(eye.pitch);
+      camera.position.set(eye.at.x + eye.dist * c * Math.cos(eye.yaw), eye.at.y + eye.dist * c * Math.sin(eye.yaw), eye.at.z + eye.dist * Math.sin(eye.pitch));
+      camera.lookAt(eye.at);
+      S.background = new THREE.Color(css('--scene'));
+      renderer.render(S, camera);
+    });
+  }
+  const about = (g, p, axis, v) => {               // g turned by v about a line in the CAD's coordinates
+    const M = new THREE.Matrix4().makeRotationAxis(axis, v);
+    g.matrix.makeTranslation(p.x, p.y, p.z).multiply(M).multiply(new THREE.Matrix4().makeTranslation(-p.x, -p.y, -p.z));
+  };
+  function pose() {
+    const q = {};
+    for (const [t, v] of Object.entries(values)) {
+      if (t === 'drive') { q.drive = v; continue; }
+      const rows = R.map.moves[t].rows;
+      let i = 0;
+      while (i < rows.length - 2 && rows[i + 1][0] < v) i++;
+      const [a, A] = rows[i], [b, B] = rows[Math.min(i + 1, rows.length - 1)], f = b > a ? Math.min(1, Math.max(0, (v - a) / (b - a))) : 0;
+      for (const k of new Set([...Object.keys(A), ...Object.keys(B)])) q[k] = (q[k] || 0) + (A[k] || 0) * (1 - f) + (B[k] || 0) * f;
+    }
+    for (const j of Object.values(joints)) {
+      const v = q[j.name] || 0;
+      if (j.type === 'slide') j.group.matrix.makeTranslation(j.axis.x * v, j.axis.y * v, j.axis.z * v);
+      else about(j.group, j.point, j.axis, v);
+    }
+    for (const s of spins) {
+      let v = 0;
+      for (const [name, k] of s.terms) v += k * (name.startsWith('train:') ? (q.drive || 0) : (q[name] || 0));
+      about(s.group, s.origin, s.axis, v);
+    }
+    draw();
+  }
+  function sliders() {
+    const box = $('sliders');
+    box.replaceChildren();
+    values = {};
+    const add = (key, label, lo, hi, show) => {
+      const out = el('span', { textContent: show(0) });
+      const s = el('input', { type: 'range', min: lo, max: hi, step: (hi - lo) / 400, value: 0 });
+      s.setAttribute('aria-label', label);
+      s.oninput = () => { values[key] = +s.value; out.textContent = show(+s.value); pose(); };
+      box.append(el('span', { textContent: label }), s, out);
+    };
+    const deg = v => (v * 180 / Math.PI).toFixed(0) + '\u00b0', inch = v => v.toFixed(1) + ' in';
+    const lift = new Map(R.map.lifts.map(l => [l.stages[0], l]));
+    R.map.moves.forEach((t, i) => {
+      const r = t.rows;
+      if (r.length < 2 || r[r.length - 1][0] - r[0][0] < 1e-3) return;
+      const l = lift.get(t.label);
+      if (R.map.lifts.some(x => x.winch === t.label)) return;       // it moves with the lift's slider
+      const n = l ? l.stages.length : 1;
+      add(i, l ? 'Lift' : t.label, r[0][0], r[r.length - 1][0], t.type === 'slide' ? v => inch(v * n) : deg);
+    });
+    add('drive', 'Drive wheels', 0, 4 * Math.PI, deg);
+  }
+  async function unpack(M) {
+    const text = atob(M.data), packed = new Uint8Array(text.length);
+    for (let i = 0; i < text.length; i++) packed[i] = text.charCodeAt(i);
+    return new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  }
+  async function load(name) {
+    const mine = ++loading;
+    $('view-note').textContent = 'Drawing the robot...';
+    const M = await new Promise((yes, no) => {
+      const s = el('script', { src: '/drawing/' + name + '.js?' + Date.now() });
+      s.onload = () => { s.remove(); yes(window.ROBOT_MESH); };
+      s.onerror = () => no(new Error('The robot\'s drawing didn\'t load.'));
+      document.head.append(s);
+    });
+    const buf = await unpack(M);
+    if (mine !== loading) return;
+    if (root) { S.remove(root); for (const m of meshes) { m.mesh.geometry.dispose(); m.mesh.material.dispose(); } }
+    root = new THREE.Group();
+    joints = {}; spins = []; meshes = [];
+    const V = a => new THREE.Vector3(...a), still = () => Object.assign(new THREE.Group(), { matrixAutoUpdate: false });
+    const bodies = { robot: root };
+    for (const j of R.map.joints) { bodies[j.name] = still(); joints[j.name] = { name: j.name, type: j.type, axis: V(j.axis).normalize(), point: V(j.point), group: bodies[j.name] }; }
+    for (const j of R.map.joints) (bodies[j.parent] || root).add(bodies[j.name]);
+    for (const b of R.map.bends || []) { bodies[b.name] = new THREE.Group(); (bodies[b.body] || root).add(bodies[b.name]); }
+    const terms = Object.fromEntries(R.map.channels.map(c => { const t = c.terms.split(' '), out = []; for (let i = 0; i < t.length; i += 2) out.push([t[i], +t[i + 1]]); return [c.name, out]; }));
+    for (const g of M.groups) {
+      const q = new Uint16Array(buf, g.pos, 3 * g.nv), c = new Uint8Array(buf, g.col, 3 * g.nv), I = new Uint32Array(buf, g.idx, g.ni);
+      const P = new Float32Array(3 * g.nv), C = new Float32Array(3 * g.nv);
+      for (let i = 0; i < 3 * g.nv; i++) { const a = i % 3; P[i] = g.b0[a] + q[i] * (g.b1[a] - g.b0[a]) / 65535; C[i] = linear[c[i]]; }
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(P, 3));
+      geometry.setAttribute('color', new THREE.BufferAttribute(C, 3));
+      geometry.setIndex(new THREE.BufferAttribute(I.slice(), 1));
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.55, metalness: 0.1, side: THREE.DoubleSide }));
+      const f = g.follow;
+      let at = bodies[f.body] || root;
+      if (f.type === 'spin') {
+        const turn = still();
+        at.add(turn);
+        spins.push({ group: turn, origin: V(f.origin), axis: V(f.axis).normalize(), terms: terms[f.channel] || [] });
+        at = turn;
+      }
+      at.add(mesh);
+      meshes.push({ mesh, name: g.name, body: f.body });
+    }
+    S.add(root);
+    const [lo, hi] = R.map.box, grid = new THREE.GridHelper(48, 8, css('--floor'), css('--floor'));
+    grid.rotation.x = Math.PI / 2;
+    root.add(grid);
+    const front = new THREE.Mesh(new THREE.ConeGeometry(0.7, 2, 4), new THREE.MeshStandardMaterial({ color: css('--accent') }));
+    front.position.set(0, hi[1] + 3, 0.1);
+    front.scale.z = 0.1;
+    root.add(front);
+    eye.at.set((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
+    eye.dist = 2.1 * Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+    sliders();
+    pose();
+    $('view-note').textContent = 'The arrow on the floor points to its front.';
+  }
+  function light(id) {
+    const label = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+    for (const m of meshes) {
+      const on = id && (m.body === id || m.name === id || m.name === label(id));
+      m.mesh.material.emissive.set(on ? css('--accent') : '#000000');
+      m.mesh.material.emissiveIntensity = on ? 0.6 : 0;
+    }
+    draw();
+  }
+  let drag = null;
+  canvas.onpointerdown = e => { drag = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); };
+  canvas.onpointerup = () => { drag = null; };
+  canvas.onpointermove = e => {
+    if (!drag) return;
+    eye.yaw -= (e.clientX - drag[0]) * 0.008;
+    eye.pitch = Math.min(1.5, Math.max(-0.3, eye.pitch + (e.clientY - drag[1]) * 0.008));
+    drag = [e.clientX, e.clientY];
+    draw();
+  };
+  canvas.addEventListener('wheel', e => { e.preventDefault(); eye.dist = Math.min(200, Math.max(8, eye.dist * Math.exp(e.deltaY * 0.001))); draw(); }, { passive: false });
+  addEventListener('resize', draw);
+  return { load, draw, light, set: (k, v) => { values[k] = v; pose(); } };
+})();
+
+go('Starting', async () => {
+  const running = await list();
+  if (running) { const done = await follow(running); if (done && done.robot) await list(done.robot); }
+});
+</script>
+</body>
+</html>

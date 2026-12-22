@@ -161,10 +161,23 @@ def connect(folder, code, program):
     says = json.loads(line.group(1))
     wires, notes = wire.wire(robot, says, wire.code_names(code), fixes)
     notes += wire.check_numbers(robot, says)
+    notes += wire.not_simulated(code)
     wire.write(os.path.join(folder, 'wiring.txt'), wires)
     out = {'wires': wires, 'notes': notes, 'says': says, 'code': os.path.abspath(code)}
     json.dump(out, open(os.path.join(folder, 'wiring.json'), 'w'), indent=1)
     return out
+
+
+def environment(folder, **more):
+    """The engine's settings for a robot: its folder, and the numbers measured on the real one (fixes.json)"""
+    path = os.path.join(folder, 'fixes.json')
+    measured = (json.load(open(path)) if os.path.exists(path) else {}).get('measured') or {}
+    env = {**os.environ, 'SIM3D_MODEL_DIR': folder, **{MEASURED[k]: str(v) for k, v in measured.items() if k in MEASURED and v is not None}}
+    env.update({k: str(v) for k, v in more.items()})
+    return env
+
+
+MEASURED = {'grip': 'SIM3D_GRIP', 'side_grip': 'SIM3D_SIDE_GRIP', 'lift_in_per_deg': 'SIM3D_LIFT_IN_PER_DEG', 'bend': 'SIM3D_BEND'}
 
 
 def show(robot, wiring):
@@ -200,7 +213,7 @@ def main():
     if '--out' not in args:
         name = next((a for i, a in enumerate(args) if not a.startswith('-') and (i == 0 or args[i - 1] not in ('--start', '--time', '--seed', '--viewer'))), 'auton')
         args += ['--out', 'sim3d/out/%s-%s.html' % (os.path.basename(folder), re.sub(r'[^A-Za-z0-9]', '-', name))]
-    env = {**os.environ, 'SIM3D_MODEL_DIR': folder}
+    env = environment(folder)
     sys.stdout.flush()
     sys.exit(subprocess.run([program, *args], cwd=ROOT, env=env).returncode)
 

@@ -255,7 +255,58 @@ Simulator problems found on 2026-12-22, not fixed yet:
 To see one: `SIM3D_SIDE_MODEL=2d SIM3D_LIFT_IDLE=hold sh sim3d/run-sim3d.sh "Red Left 4" --start -62.61,-6.78,90`,
 then open `sim3d/out/Red-Left-4.html`.
 
-## A new CAD
+## Any robot
+
+```
+sh sim3d/app.sh
+```
+
+Opens the app in your browser (it runs on this computer only). Four steps:
+
+1. **Drop the robot's CAD in.** The whole robot as one STEP file. In about a minute it works out what every part is,
+   what is bolted to what, which shafts turn, which gears and chains join them, where the motors are, what lifts and
+   what swings, and draws it with a slider for each mechanism. It lists what it wasn't sure of. Where the CAD is wrong
+   or can't show something (how far an arm goes, which way a ratchet's pawls catch), change it there and build again.
+2. **Put the code's folder in.** Any PROS project. It finds the ports, matches each one to a motor in the CAD by the
+   names in both, works out which way each mechanism turns, and says what doesn't agree. You can change any of it.
+3. **Run an auton** and watch the 3D replay. *How sure is it?* runs it 12 times with the unmeasured numbers moved about
+   and says what came out the same.
+4. **Make it match the real robot.** Put in the log of a real run (`run_NNN.csv` from the SD card). It compares, and
+   fits the wheels' grip to it. (The lift needs a ruler: how many inches it rises, divided by the motor degrees.)
+
+The same from the command line:
+
+```
+sim3d/.deps/venv/bin/python -I sim3d/tools/build_any.py ROBOT.step --name my-robot
+sh sim3d/run-any.sh my_robot --check --code ~/my-project
+sh sim3d/run-any.sh my_robot "Auton Name" --start X,Y,HEADING --code ~/my-project
+sh sim3d/study.sh spread my_robot "Auton Name" --start X,Y,HEADING
+sh sim3d/study.sh compare my_robot "Auton Name" --start X,Y,HEADING --log run_012.csv --fit
+```
+
+**How exact it is.** The gears, sizes, weights, motor powers and shapes come from the CAD, and the code is yours. But a
+CAD file doesn't say how well the wheels grip the tiles, how much each joint rubs, how the lift's string winds, how
+stiff rubber is, or how charged the battery is. Those are estimates until measured, and small differences grow: once one
+grab is missed, everything after it is different. *How sure is it?* says how far into a run to believe it. Fitting it to
+real logs is what makes that longer.
+
+**What it needs from the CAD.** Real VEX parts with their usual names ("36T High Strength Gear", "V5 Smart Motor"), in
+place, motors on their shafts. Chains, string, rubber bands and tubing needn't be drawn: two sprockets in line are taken
+as chained, and a lift with a winch as strung.
+
+**What it doesn't do.** Holonomic and H drives, pneumatics, rubber bands, and tracking wheels and rotation sensors that
+aren't on a motor's shaft. Code that uses a library that only comes built for the V5 brain (LemLib, okapilib, LVGL
+screens) can't be compiled for this computer. The field and its pieces are this season's.
+
+**How its mechanisms are simulated.** Every shaft, arm and lift stage is a MuJoCo joint. Gears, chains, linkages,
+strings and ratchets are couplings between joints, motors push on the joints they are geared to with the V5 motors'
+torque curves (5.5 W motors at their own 200 rpm), and rubber parts bend. The drive is as V4's, with each side's own
+motors, gears and wheels, omni or not. V4's hand-made model (`sim3d/model`) doesn't use any of this and runs as before.
+
+Robots are kept in `sim3d/robots/NAME/`: `fixes.json` is your corrections and what was fitted (kept when the CAD is put
+in again), `map.json` what was found, `mechanisms.txt` and `robot.xml` what the engine loads, `wiring.txt` the ports.
+
+## A new CAD of V4 (the hand-made model)
 
 When the robot changes, export it from Fusion as STEP (File > Export > STEP, the whole robot), then:
 
@@ -279,8 +330,8 @@ What can't be automatic, and why:
 - **What isn't in the CAD:** the string's drum, how far the stages slide, the claw's drag, the flaps' stiffness,
   the motors' rotors (the estimates table). A new mechanism needs code in the builder and the engine.
 - **Hidden parts:** Fusion may or may not export them; the build lists every assembly and where its parts went.
-- **Untested:** the STEP path hasn't been run on a real export of this robot yet (only on a single part, where it
-  stops as it should). The robot here was read straight out of Fusion; its mesh is in `sim3d/cad/`, not in git
+- **Untested:** `step-to-mesh.py` hasn't been run on a real export of this robot yet (only on a single part, where it
+  stops as it should; "Any robot" reads one without a problem). The robot here was read straight out of Fusion; its mesh is in `sim3d/cad/`, not in git
   (21 MB), and `python3 sim3d/tools/build-robot.py` rebuilds from it on this computer.
 
 ## Files
@@ -290,7 +341,12 @@ setup.sh              downloads MuJoCo and three.js into .deps/ (and, with "cad"
 run-sim3d.sh          builds and runs one route (like sim/run-sim.sh)
 run-all.sh            builds once and runs every route, then the summary
 routes.txt            the routes run-all.sh runs, with their starts
+app.sh, app/          the app for any robot: its server and page ("Any robot")
+run-any.sh            runs an auton on a robot built from its CAD (tools/run_any.py)
+study.sh              how sure a run is, and fitting it to a real run log (tools/study.py)
 engine3d.cpp          the engine: the same hooks as sim/sim-engine.cpp, with MuJoCo for the physics
+any-robot.h           the engine's part for robots built from their CAD: mechanisms read from a file
+plain-main.cpp        runs a PROS project that doesn't use RW-Template
 viewer3d.html         the replay page (copied to out/ with the run and three.js inside)
 model/world.xml       the world: includes the three below, 1 ms steps, inches
 model/robot.xml       the robot                    } written by tools/build-robot.py
@@ -301,10 +357,16 @@ model/meshes/         collision shapes (robot_*: the robot's)
 model/pieces.txt, pieces.json, shapes.json: the pieces' colours and places, the parts' outlines
 tools/build-robot.py  builds the robot model from its CAD mesh
 tools/step-to-mesh.py turns a STEP export of the robot into that mesh
+tools/cadread.py      reads a STEP or GLB file: every part's shape, place, name and colour
+tools/recognise.py    works out what each part is and what moves
+tools/build_any.py    builds a robot in robots/ from that: model, mechanisms, drawing
+tools/wire.py         matches the code's ports to the CAD's motors, and which way each turns
 tools/build-field.py  builds the field model from the official field CAD
 tools/summary.py      run-all.sh's table
 tools/mechtest.cpp    the mechanisms on their own (mechtest.sh builds and runs it)
-cad/                  the robot's CAD mesh (not in git)
+tests/                test_recognise.py (V4's STEP against its hand-made map), test_any.py (another robot, through the app)
+cad/                  the robot's CAD mesh, and files put into the app (not in git)
+robots/               the robots built from their CAD (not in git)
 ```
 
 ### Rebuilding the field model

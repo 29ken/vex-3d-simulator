@@ -1794,6 +1794,16 @@ std::string scoreReport(std::ostringstream& json) {
     js << "],\"replay\":" << quoted(wrote ? output_path : "") << "}\n";
   }
 
+  // SIM3D_SAMPLES: the run as numbers, for sim3d/tools/study.py
+  if (const char* path = std::getenv("SIM3D_SAMPLES")) {
+    std::ofstream out(path);
+    out << "t,x,y,heading,code_x,code_y,code_heading,lift,held\n";
+    for (const Sample& s : samples)
+      out << fmt4(s.t) << "," << fmt3(s.robot[0]) << "," << fmt3(s.robot[1]) << ","
+          << fmt3(-2 * std::atan2(s.robot[6], s.robot[3]) * 180 / PI) << "," << fmt3(s.bx) << "," << fmt3(s.by) << "," << fmt3(s.bh) << "," << fmt3(s.lift)
+          << "," << (s.held >= 0 ? pieces[s.held].name : std::string()) << "\n";
+  }
+
   std::printf("\n%s after %.2f s (%s), 3D simulator\n", run_name.c_str(), duration, reason.c_str());
   if (!samples.empty()) {
     const Sample& last = samples.back();
