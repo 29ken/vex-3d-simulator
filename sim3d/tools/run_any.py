@@ -18,6 +18,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+import auton_speed  # noqa: E402 (beside this file)
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 ROBOTS = os.path.join(ROOT, 'sim3d', 'robots')
 BUILD = os.path.join(ROOT, 'sim3d', 'build', 'any')
@@ -66,7 +67,7 @@ def build(code, say=print, v4=False):
     headers = sorted(files_under(os.path.join(code, 'include'), ('.h', '.hpp', '.ipp', '.inc')))
     engine = [os.path.join(ROOT, p) for p in ('sim/sim-hooks.h', 'sim/sim-engine.h', 'sim/drive-model.h', 'sim/pros/pros-sim.h', 'sim3d/any-robot.h')]
     engine += sorted(files_under(os.path.join(ROOT, 'sim', 'rw'), ('.h', '.hpp')))
-    key = digest(read(__file__), cxx, flags, rw, *[os.path.relpath(h, code) + digest(read(h)) for h in headers], *[digest(read(h)) for h in engine if os.path.exists(h)])
+    key = digest(read(__file__), read(auton_speed.__file__), auton_speed.wanted(), cxx, flags, rw, *[os.path.relpath(h, code) + digest(read(h)) for h in headers], *[digest(read(h)) for h in engine if os.path.exists(h)])
     inc = os.path.join(BUILD, 'include-' + key)
     if not os.path.isdir(inc):
         tmp = '%s.%d' % (inc, os.getpid())
@@ -88,12 +89,14 @@ def build(code, say=print, v4=False):
                 as_is = os.path.basename(h) in ('error.h', 'colors.h', 'colors.hpp')
                 open(to, 'wb').write(read(os.path.join(ROOT, 'include', h)) if as_is else b'#include "pros-sim.h"\n')
         os.makedirs(os.path.join(tmp, 'include'), exist_ok=True)
+        with open(os.path.join(tmp, 'speed-flags'), 'w') as f:
+            f.write(' '.join(auton_speed.apply(os.path.join(tmp, 'include'))))
         try:
             os.replace(tmp, inc)
         except OSError:                                 # another run made it meanwhile
             shutil.rmtree(tmp, ignore_errors=True)
     mujoco = os.path.join(ROOT, 'sim3d', '.deps', 'mujoco')
-    args = ['-std=gnu++20', '-O2', '-w', *flags, '-DRW_SIM_PROS', *([] if v4 else ['-DSIM3D_ANY_ROBOT']), '-I', inc + '/include', '-I', inc + '/include/rw', '-I', inc + '/pros',
+    args = ['-std=gnu++20', '-O2', '-w', *flags, *read(os.path.join(inc, 'speed-flags')).decode().split(), '-DRW_SIM_PROS', *([] if v4 else ['-DSIM3D_ANY_ROBOT']), '-I', inc + '/include', '-I', inc + '/include/rw', '-I', inc + '/pros',
             '-I', ROOT + '/sim/pros', '-I', ROOT + '/sim', '-I', mujoco + '/include', '-pthread']
     sources = [s for s in files_under(os.path.join(code, 'src'), ('.cpp', '.cc', '.c')) if os.sep + os.path.join('src', 'rw') + os.sep not in s]
     if rw:

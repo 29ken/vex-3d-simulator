@@ -190,22 +190,29 @@ def run_args(q):
     return args
 
 
+def run_env(q):
+    """The auton speed asked for on the page (nothing: as the code has it)"""
+    if not q.get('speed'):
+        return None
+    return {**os.environ, 'SIM3D_AUTON_SPEED': '%g' % float(q['speed'])}
+
+
 def run(q, how):
     folder, code = folder_of(q.get('robot')), code_folder(q.get('code'))
-    args = run_args(q)
+    args, env = run_args(q), run_env(q)
     keep(folder, code=code, starts={args[0]: args[2]})
     os.makedirs(OUT, exist_ok=True)
 
     def steps(job):
         if how == 'run':
             page = '%s-%s.html' % (q['robot'], slug(args[0]) or 'auton')
-            text = job.tool('run_any.py', folder, *args, '--code', code, '--out', os.path.join(OUT, page))
+            text = job.tool('run_any.py', folder, *args, '--code', code, '--out', os.path.join(OUT, page), env=env)
             at = text.find(' after ')
             return {'page': '/out/%s?%d' % (page, time.time()), 'text': text[text.rfind('\n', 0, at) + 1:] if at > 0 else text}
         if how == 'spread':
-            text = job.tool('study.py', 'spread', folder, *args, '--code', code, '--runs', str(max(4, min(40, int(q.get('runs') or 12)))))
+            text = job.tool('study.py', 'spread', folder, *args, '--code', code, '--runs', str(max(4, min(40, int(q.get('runs') or 12)))), env=env)
             return {'text': text[text.rfind(' runs with the'):] if ' runs with the' in text else text}
-        text = job.tool('study.py', 'compare', folder, *args, '--code', code, '--log', added(q.get('log')), *(['--fit'] if q.get('fit') else []))
+        text = job.tool('study.py', 'compare', folder, *args, '--code', code, '--log', added(q.get('log')), *(['--fit'] if q.get('fit') else []), env=env)
         return {'text': text[max(0, text.find('As simulated now')):], 'fixes': load(os.path.join(folder, 'fixes.json'), {})}
     return start(how, q['robot'], steps)
 

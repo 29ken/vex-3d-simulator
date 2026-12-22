@@ -3,7 +3,8 @@
 # field's goals, Cups and Pins as solid 3D bodies (MuJoCo). Writes a 3D replay to sim3d/out/.
 # Usage: sh sim3d/run-sim3d.sh "Auton Name" --start X,Y,HEADING [options]
 #   The options are the 2D simulator's (sh sim/run-sim.sh --help). These are only for the 3D one, set before
-#   the command (each is an ESTIMATE until measured: sim3d/README.md):
+#   the command (those that describe the robot are ESTIMATES until measured: sim3d/README.md):
+#     SIM3D_AUTON_SPEED=0.5          drive the autons at half speed (AUTON_SPEED in include/config.hpp stays as it is)
 #     SIM3D_LIFT_IN_PER_DEG=0.0131   inches the claw rises per lift motor degree
 #     SIM3D_GRIP=0.9                 wheel grip forward (the pull test in TODO.md)
 #     SIM3D_SIDE_GRIP=0.2            wheel grip sideways
@@ -37,9 +38,10 @@ for header in include/api.h include/pros/*; do
     *) echo '#include "pros-sim.h"' > "sim3d/build/pros/${header#include/}" ;;
   esac
 done
+SPEED_FLAGS=$(python3 -I sim3d/tools/auton_speed.py sim3d/build/include)  # SIM3D_AUTON_SPEED
 SOURCES=$(find src -name '*.cpp' ! -path 'src/rw/*' | sort)
 MUJOCO="$(pwd)/sim3d/.deps/mujoco"
-"$CXX" -std=gnu++20 -O2 -w $CXXFLAGS -DRW_SIM_PROS -I sim3d/build/include -I sim3d/build/include/rw -I sim3d/build/pros -I sim/pros -I sim \
+"$CXX" -std=gnu++20 -O2 -w $CXXFLAGS $SPEED_FLAGS -DRW_SIM_PROS -I sim3d/build/include -I sim3d/build/include/rw -I sim3d/build/pros -I sim/pros -I sim \
   -I "$MUJOCO/include" $SOURCES sim/rw/*.cpp sim3d/engine3d.cpp sim/sim-main.cpp \
   -L "$MUJOCO/lib" -lmujoco -Wl,-rpath,"$MUJOCO/lib" -o sim3d/build/rw-sim3d -pthread
 sim3d/build/rw-sim3d "$@"

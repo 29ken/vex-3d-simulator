@@ -84,6 +84,7 @@ Set before the command, e.g. `SIM3D_SIDE_GRIP=0.3 sh sim3d/run-all.sh`:
 
 | Option | Default | What it does |
 |---|---|---|
+| `SIM3D_AUTON_SPEED` | the code's | `0.5` drives the autons at half speed, here only: `AUTON_SPEED` in `include/config.hpp` stays as it is. 0.4 to 1. Slowed, a run lasts longer than 15 s unless `--time` says otherwise |
 | `SIM3D_LIFT_IN_PER_DEG` | 0.0131 | Inches the claw rises per lift motor degree (sets the string's drum) |
 | `SIM3D_GRIP` | 0.9 | Wheels' grip forward (the pull test in `TODO.md`) |
 | `SIM3D_SIDE_GRIP` | 0.2 | Omni wheels' drag sideways, as a fraction of the weight |
@@ -258,6 +259,16 @@ Simulator problems found on 2026-12-22, not fixed yet:
 To see one: `SIM3D_SIDE_MODEL=2d SIM3D_LIFT_IDLE=hold sh sim3d/run-sim3d.sh "Red Left 4" --start -62.61,-6.78,90`,
 then open `sim3d/out/Red-Left-4.html`.
 
+### Slowed autons
+
+`SIM3D_AUTON_SPEED=0.5 sh sim3d/run-all.sh` shows the routes at half speed. Two things seen in Red Left 4, Red Left 5
+and Red Solo AWP (2026-12-22):
+- **Slower doesn't stop the sideways slide here.** In the first bend RW's position ends up 6.1 in off at half speed and
+  5.3 in at full. The default sideways model slides as far at any speed ("Omni wheels sideways", below). With
+  `SIM3D_SIDE_MODEL=2d` it is 1.5 in and 1.6 in. Which one the real robot is like isn't known.
+- **At half speed the preload catches on the red goal's rim** and the robot leans on it for seconds: the claw is about
+  0.5 in too low at `LIFT_ALLIANCE_GOAL` = 300, and at full speed it bumps over. At 350 it went on (Red Left 4).
+
 ## Any robot
 
 ```
@@ -273,7 +284,7 @@ Opens the app in your browser (it runs on this computer only). Four steps:
 2. **Put the code's folder in.** Any PROS project. It finds the ports, matches each one to a motor in the CAD by the
    names in both, works out which way each mechanism turns, and says what doesn't agree. You can change any of it.
 3. **Run an auton** and watch the 3D replay. *How sure is it?* runs it 12 times with the unmeasured numbers moved about
-   and says what came out the same.
+   and says what came out the same. *Speed* at 0.5 drives the auton at half speed, for code with an `AUTON_SPEED`.
 4. **Make it match the real robot.** Put in the log of a real run (`run_NNN.csv` from the SD card). It compares, and
    fits the wheels' grip to it. (The lift needs a ruler: how many inches it rises, divided by the motor degrees.)
 
@@ -375,6 +386,7 @@ tools/build_any.py    builds a robot in robots/ from that: model, mechanisms, dr
 tools/wire.py         matches the code's ports to the CAD's motors, and which way each turns
 tools/build-field.py  builds the field model from the official field CAD
 tools/summary.py      run-all.sh's table
+tools/auton_speed.py  SIM3D_AUTON_SPEED: slows the autons in the simulator's copy of the code
 tools/mechtest.cpp    the mechanisms on their own (mechtest.sh builds and runs it)
 tests/                test_recognise.py (V4's STEP against its hand-made map), test_any.py (another robot, through the app)
 cad/                  the robot's CAD mesh, and files put into the app (not in git)
