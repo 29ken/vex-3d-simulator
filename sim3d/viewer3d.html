@@ -66,7 +66,7 @@ const SIM = /*SIM3D_DATA*/null;
     <div class="hint">
       <span>Drag to turn · scroll to zoom · shift-drag or right-drag to move</span>
       <span>Camera: <select id="camera" aria-label="Camera"><option value="follow">Follow the robot</option><option value="top">From above</option><option value="free">Free</option></select></span>
-      <span><i class="swatch" style="border-color:var(--true)"></i>where it went <i class="swatch" style="border-color:var(--belief);margin-left:8px"></i>where RW thought</span>
+      <span><i class="swatch" style="border-color:var(--true)"></i>where it went <span id="belief-key"><i class="swatch" style="border-color:var(--belief);margin-left:8px"></i>where RW thought</span></span>
       <span id="robot-note"></span>
     </div>
   </section>
@@ -412,6 +412,10 @@ const SIM = /*SIM3D_DATA*/null;
   const truePath = pathLine(1, 2, css('--true')), beliefPath = pathLine(11, 12, css('--belief'));
   const ghost = new THREE.Mesh(new THREE.BoxGeometry(12.28, 14.78, 0.1), new THREE.MeshBasicMaterial({ color: css('--belief'), transparent: true, opacity: 0.35, depthWrite: false }));
   scene.add(ghost);
+  if (SIM.believes === false) {
+    beliefPath.visible = ghost.visible = false;
+    document.getElementById('belief-key').hidden = true;
+  }
 
   // ---- Camera: turn, zoom and move around a point ----
   const view = { target: new THREE.Vector3(S[0][1], S[0][2], 4), dist: 70, yaw: -Math.PI / 2 + 0.5, pitch: 0.75 };
@@ -466,9 +470,9 @@ const SIM = /*SIM3D_DATA*/null;
     goalsBox.insertAdjacentHTML('beforeend', '<span class="k">' + g.name + '</span><span>' + (shown || '—') + '</span>');
   }
   document.getElementById('estimates').innerHTML =
-    '<span class="k">Lift</span><span>' + SIM.liftInPerDeg + ' in per motor degree</span>' +
+    (!SIM.liftInPerDeg ? '' : '<span class="k">Lift</span><span>' + SIM.liftInPerDeg + ' in per motor degree</span>') +
     '<span class="k">Wheel grip</span><span>' + SIM.grip + ' forward, ' + SIM.sideGrip + ' sideways</span>' +
-    '<span class="k">Lift at 0 V</span><span>' + (SIM.liftIdle === 'holds' ? 'holds (SIM3D_LIFT_IDLE=hold)' : 'sinks: up to ' + SIM.liftSag.toFixed(2) + ' in in this run') + '</span>' +
+    (!SIM.liftInPerDeg ? '' : '<span class="k">Lift at 0 V</span><span>' + (SIM.liftIdle === 'holds' ? 'holds (SIM3D_LIFT_IDLE=hold)' : 'sinks: up to ' + SIM.liftSag.toFixed(2) + ' in in this run') + '</span>') +
     '<span class="k">Robot</span><span>' + (SIM.robotKg ? (SIM.robotKg / 0.45359237).toFixed(1) + ' lb (' + SIM.robotKg.toFixed(2) + ' kg, from the CAD; not weighed)' : '15 lb (6.8 kg)') + '</span>' +
     (SIM.flapSweep ? '<span class="k">Flaps</span><span>sweep ' + SIM.flapSweep + ' (SIM3D_FLAP_SWEEP), parked at ' + (SIM.flapPark !== undefined ? SIM.flapPark : 0) +
       ' deg (SIM3D_FLAP_PARK_DEG)' + (SIM.flapStiff !== undefined ? ', bend ' + SIM.flapStiff + ' N m/rad (SIM3D_FLAP_STIFF)' : '') + '</span>' : '') +
@@ -547,12 +551,20 @@ const SIM = /*SIM3D_DATA*/null;
     // flaps' turn about their shaft (+x) from the CAD pose
     const armL = mechPose(s, 'arm_l'), armR = mechPose(s, 'arm_r'), flaps = mechPose(s, 'flaps');
     const arms = armL && armR ? ' · arms ' + fmt(turnAbout(armL.q, 0, 0, 1), 0) + '°, ' + fmt(turnAbout(armR.q, 0, 0, -1), 0) + '° (left, right)' : '';
+    const any = SIM.anyRobot, knows = SIM.believes !== false;
+    // Another robot (built from its CAD): its own joints, by their names
+    const joints = any ? (SIM.channels || []).map((name, i) => {
+      const at = /^(in|deg):(.*)$/.exec(name);
+      if (!at) return '';
+      const v = (s[20] || [])[i] || 0;
+      return '<span class="k">' + at[2].replace(/_/g, ' ') + '</span><span>' + (at[1] === 'in' ? fmt(v) + ' in' : fmt(v * 180 / Math.PI, 0) + '°') + '</span>';
+    }).join('') : '';
     let rows =
       '<span class="k">Robot</span><span>' + fmt(s[1]) + ', ' + fmt(s[2]) + ' · ' + fmt(heading(s.slice(4, 8)), 1) + '°</span>' +
-      '<span class="k">RW thought</span><span>' + fmt(s[11]) + ', ' + fmt(s[12]) + ' · ' + fmt((s[13] % 360 + 360) % 360, 1) + '°</span>' +
-      '<span class="k">Off by</span><span class="' + (err > 2 ? 'warn' : 'good') + '">' + fmt(err) + ' in</span>' +
-      '<span class="k">Lift</span><span>' + fmt(s[8]) + ' in up (' + fmt(s[8] / SIM.liftInPerDeg, 0) + ' motor deg)</span>' +
-      '<span class="k">Claw</span><span>' + (s[9] > 0.02 ? Math.round(s[9] * 100) + '% open' : 'shut') + arms + '</span>' +
+      (!knows ? '' : '<span class="k">RW thought</span><span>' + fmt(s[11]) + ', ' + fmt(s[12]) + ' · ' + fmt((s[13] % 360 + 360) % 360, 1) + '°</span>' +
+      '<span class="k">Off by</span><span class="' + (err > 2 ? 'warn' : 'good') + '">' + fmt(err) + ' in</span>') +
+      (any && !SIM.liftInPerDeg ? '' : '<span class="k">Lift</span><span>' + fmt(s[8]) + ' in up (' + fmt(s[8] / SIM.liftInPerDeg, 0) + ' motor deg)</span>') +
+      (any ? joints : '<span class="k">Claw</span><span>' + (s[9] > 0.02 ? Math.round(s[9] * 100) + '% open' : 'shut') + arms + '</span>') +
       '<span class="k">Holding</span><span>' + (held ? held[0] + ' (' + (held[1] === 'pin' ? held[2] + '-' + held[3] + ' pin' : 'cup') + ')' : 'nothing') + '</span>' +
       (flaps ? '<span class="k">Flaps</span><span>turned ' + fmt(turnAbout(flaps.q, 1, 0, 0), 0) + '° from the CAD pose</span>' : '');
     // The toggles: at the end, as the run reported them; before, the face pointing most up now

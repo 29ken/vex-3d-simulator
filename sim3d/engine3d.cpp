@@ -867,6 +867,11 @@ void recordSample(bool all_pieces) {
   s.bx = frame_x + raw_x * std::cos(turn) + raw_y * std::sin(turn);
   s.by = frame_y - raw_x * std::sin(turn) + raw_y * std::cos(turn);
   s.bh = raw_h + frame_turn_deg;
+  if (!belief.x) {                  // code that keeps no position the simulator can read: nothing to compare
+    s.bx = true_x;
+    s.by = true_y;
+    s.bh = true_heading * 180 / PI;
+  }
   s.moving = belief.motion_running ? *belief.motion_running : false;
   s.mcl = belief.mcl_running ? *belief.mcl_running : false;
   double mcl_raw_x = belief.mcl_x ? *belief.mcl_x : 0, mcl_raw_y = belief.mcl_y ? *belief.mcl_y : 0;
@@ -913,6 +918,7 @@ void recordSample(bool all_pieces) {
   // meshes with it, so it turns the other way; the axle turns with the carrier when the pawls hold it
   if (any_robot) {
     for (const AnyChannel& c : any_channels) s.ch.push_back(anyValue(c.terms));
+    for (int j : any_shown) s.ch.push_back(qpos(j));
   } else {
     double sigma = flaps_sweep_down ? 1 : -1, w = qpos(j_winch);
     s.ch = {sigma * w, -sigma * w, -sigma * axleAngle(), sides[0].angle, sides[1].angle};
@@ -1506,6 +1512,7 @@ void startOnField() {
     mj_forward(m, d);
     events.clear();
   }
+  if (any_robot) seatAny();
 
   if (world.realistic) {
     imu_scale_error = 0.996;
@@ -1523,6 +1530,7 @@ void startOnField() {
     stepMechanisms();
     mj_step(m, d);
   }
+  if (any_robot) zeroAny();
   stepSensors();
   for (Toggle& t : toggles) {
     if (t.faces.empty()) continue;
@@ -1659,7 +1667,7 @@ std::string scoreReport(std::ostringstream& json) {
   for (char c : run_name) { if (c == '"' || c == '\\') data << '\\'; data << c; }
   data << "\",\"reason\":\"" << reason << "\",\"limit\":" << fmt(world.time_limit_s)
        << ",\"autonStart\":" << fmt(record_start / 1000.0) << ",\"realistic\":" << (world.realistic ? "true" : "false")
-       << ",\"liftInPerDeg\":" << LIFT_IN_PER_DEG << ",\"grip\":" << GRIP << ",\"sideGrip\":" << (side_model_2d ? std::string("\"2D simulator's skid\"") : fmt(SIDE_GRIP))
+       << ",\"liftInPerDeg\":" << (any_robot && any_string < 0 ? 0 : LIFT_IN_PER_DEG) << ",\"grip\":" << GRIP << ",\"sideGrip\":" << (side_model_2d ? std::string("\"2D simulator's skid\"") : fmt(SIDE_GRIP))
        << ",\"liftIdle\":\"" << (lift_idle_hold ? "holds" : "sinks") << "\",\"liftSag\":" << fmt(lift_sag_most)
        << ",\"maxError\":" << fmt(max_error) << ",\"endError\":" << fmt(end_error)
        << ",\"pieces\":[";
@@ -1708,13 +1716,16 @@ std::string scoreReport(std::ostringstream& json) {
   data << "],\"mech\":[";
   for (size_t k = 0; k < mech_body.size(); k++) data << (k ? "," : "") << "\"" << mech_name[k] << "\"";
   data << "],\"channels\":[";
-  if (any_robot) for (size_t i = 0; i < any_channels.size(); i++) data << (i ? "," : "") << "\"" << any_channels[i].name << "\"";
-  else data << "\"winch\",\"carrier\",\"axle\",\"wheel_l\",\"wheel_r\"";
+  if (any_robot) {
+    const char* comma = "";
+    for (const AnyChannel& c : any_channels) { data << comma << "\"" << c.name << "\""; comma = ","; }
+    for (int j : any_shown) { data << comma << "\"" << (m->jnt_type[j] == mjJNT_SLIDE ? "in:" : "deg:") << mj_id2name(m, mjOBJ_JOINT, j) << "\""; comma = ","; }
+  } else data << "\"winch\",\"carrier\",\"axle\",\"wheel_l\",\"wheel_r\"";
   data << "],\"anyRobot\":" << (any_robot ? "true" : "false") << ",\"movable\":[";
   for (size_t i = 0; i < toggles.size(); i++) data << (i ? "," : "") << "\"" << toggles[i].name << "\"";
-  data << "],\"toggles\":" << toggle_json.str() << ",\"flapSweep\":\"" << (flaps_sweep_down ? "down" : "up") << "\",\"clawDrag\":" << fmt3(CLAW_DRAG / NM)
-       << ",\"pawlDeg\":" << fmt(PAWL_DEG) << ",\"flapPark\":" << fmt(FLAP_PARK_DEG) << ",\"flapStiff\":" << fmt4(FLAP_STIFF / NM)
-       << ",\"robotKg\":" << fmt3(m->body_subtreemass[robot_body]);
+  data << "],\"toggles\":" << toggle_json.str() << ",\"believes\":" << (belief.x ? "true" : "false") << ",\"robotKg\":" << fmt3(m->body_subtreemass[robot_body]);
+  if (!any_robot) data << ",\"flapSweep\":\"" << (flaps_sweep_down ? "down" : "up") << "\",\"clawDrag\":" << fmt3(CLAW_DRAG / NM)
+       << ",\"pawlDeg\":" << fmt(PAWL_DEG) << ",\"flapPark\":" << fmt(FLAP_PARK_DEG) << ",\"flapStiff\":" << fmt4(FLAP_STIFF / NM);
   data << ",\"shapes\":" << readFile(fieldFile("shapes.json")) << ",\"samples\":[";
   for (size_t i = 0; i < samples.size(); i++) {
     const Sample& s = samples[i];
@@ -1787,13 +1798,13 @@ std::string scoreReport(std::ostringstream& json) {
   if (!samples.empty()) {
     const Sample& last = samples.back();
     std::printf("  Robot ended at     x %7.2f  y %7.2f  heading %7.2f  (field coordinates)\n", last.robot[0], last.robot[1], end_heading);
-    std::printf("  RW thought it was  x %7.2f  y %7.2f  heading %7.2f  (off by %.2f in, %.2f deg)\n", last.bx, last.by, last.bh, end_error, end_heading_error);
+    if (belief.x) std::printf("  RW thought it was  x %7.2f  y %7.2f  heading %7.2f  (off by %.2f in, %.2f deg)\n", last.bx, last.by, last.bh, end_error, end_heading_error);
     if (code_start_known)
       std::printf("  The auton's own start (RW's pose as it began): %.2f,%.2f,%.2f\n", noNegZero(code_start_x),
                   noNegZero(code_start_y), noNegZero(code_start_h));
-    std::printf("  Largest position error during the run: %.2f in at %.2f s\n", max_error, max_error_t);
+    if (belief.x) std::printf("  Largest position error during the run: %.2f in at %.2f s\n", max_error, max_error_t);
   }
-  std::printf("  What happened (claw and toggle):\n");
+  std::printf(any_robot ? "  What happened (pieces and toggles):\n" : "  What happened (claw and toggle):\n");
   if (events.empty()) std::printf("    nothing\n");
   for (const std::string& e : events) std::printf("    %s\n", e.c_str());
   if (claw.held >= 0) std::printf("    still holding %s\n", describe(pieces[claw.held]).c_str());

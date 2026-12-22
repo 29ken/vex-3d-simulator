@@ -14,6 +14,7 @@ struct AnyMotor {
   int train = -1, joint = -1;
   int32_t port = -1;           // the code's (from 0), or -1: nothing in the code runs it
   double sign = 1;             // -1: the code's + is the motor's -
+  double zero = 0;             // where its joint was when the program started: its encoder's 0
 };
 struct AnyWheel { int geom; double radius; bool full; double load = 0; };
 struct AnyTrain {
@@ -39,6 +40,7 @@ std::vector<AnyOneWay> any_oneways;
 std::vector<AnyFollow> any_follows;
 std::vector<AnySensor> any_sensors;
 std::vector<int> any_lift, any_arms;
+std::vector<int> any_shown;            // the joints the replay gives the angle or height of
 std::map<int, int> any_actuator;       // joint -> its actuator
 int any_string = -1, any_winch = -1;
 std::map<int32_t, int> any_sensor_of;  // distance sensor port -> which of the CAD's it is
@@ -150,6 +152,8 @@ void loadMechanisms(const std::string& path) {
       fail("a line this engine doesn't know: " + line);
     }
   }
+  for (int j : any_arms) any_shown.push_back(j);
+  for (auto& a : any_actuator) if (std::find(any_arms.begin(), any_arms.end(), a.first) == any_arms.end()) any_shown.push_back(a.first);
   any_robot = true;
 }
 
@@ -283,11 +287,12 @@ void stepMechanismsAny() {
       if (lift && lift_idle_hold && ms.mode == 1 && ms.command == 0) { use.mode = 0; use.stop_mode = 2; }
       double stall = stallTorque(use, a.watts < 8);
       Push f = motorPush(use, stall);
-      A += k * f.a; B += k * k * f.b; C += k * k * f.c; most += std::fabs(k) * stall;
+      A += k * (f.a - f.b * k * a.zero); B += k * k * f.b; C += k * k * f.c; most += std::fabs(k) * stall;
+      f.a -= f.b * k * a.zero;
       double force = clampTo(f.a + f.b * k * q + f.c * k * v, -stall, stall);
       double full = a.watts < 8 ? STALL_MA_55W : STALL_MA_11W;
       ms.current_ma = (use.mode == 0 && use.stop_mode == 0) ? 0 : 100 + (full - 100) * std::fabs(force) / stall;
-      ms.raw_deg = k * q * 180 / PI * scale;
+      ms.raw_deg = k * (q - a.zero) * 180 / PI * scale;
       ms.rpm = k * v * 60 / (2 * PI) * scale;
       if (lift && ms.mode == 1 && ms.command == 0) {
         double sag = std::fabs(ms.hold_deg - ms.raw_deg) * LIFT_IN_PER_DEG;
@@ -434,12 +439,6 @@ void setupAny() {
     double cartridge = a.watts < 8 ? 18 : 3600 / std::max(motors()[a.port].free_rpm, 1.0);
     m->dof_armature[m->jnt_dofadr[a.joint]] += (a.watts < 8 ? 1e-6 : 2e-6) * NM * (cartridge * cartridge - 18 * 18) * a.turns * a.turns;
   }
-  for (AnyOneWay& o : any_oneways) {
-    m->jnt_limited[o.joint] = 1;
-    double q = qpos(o.joint);
-    m->jnt_range[2 * o.joint] = o.sign > 0 ? q - ROLLER_BACKLASH : -1e6;
-    m->jnt_range[2 * o.joint + 1] = o.sign > 0 ? 1e6 : q + ROLLER_BACKLASH;
-  }
   if (any_string >= 0) {
     double turns = 1;
     for (const AnyMotor& a : any_motors) if (a.joint == any_winch) turns = std::fabs(a.turns);
@@ -457,6 +456,31 @@ void setupAny() {
       double off = std::hypot(any_sensors[i].p[0] - mount.x, any_sensors[i].p[1] - mount.y);
       if (off < best) { best = off; any_sensor_of[mount.port] = (int)i; }
     }
+  }
+}
+
+// Everything where it is now: pawls and one-way rollers against their stops (the preload's in: before settling)
+void seatAny() {
+  for (AnyOneWay& o : any_oneways) {
+    m->jnt_limited[o.joint] = 1;
+    double q = qpos(o.joint);
+    m->jnt_range[2 * o.joint] = o.sign > 0 ? q - ROLLER_BACKLASH : -1e6;
+    m->jnt_range[2 * o.joint + 1] = o.sign > 0 ? 1e6 : q + ROLLER_BACKLASH;
+  }
+  for (AnyRatchet& r : any_ratchets) {
+    double rho = 0;
+    for (int w = m->tendon_adr[r.tendon]; w < m->tendon_adr[r.tendon] + m->tendon_num[r.tendon]; w++) rho += m->wrap_prm[w] * qpos(m->wrap_objid[w]);
+    m->tendon_range[2 * r.tendon + 1] = rho;
+  }
+}
+
+// The program starts: a V5 motor's position is 0 wherever it was when the brain started (the robot has settled first,
+// so an arm that sags has sagged)
+void zeroAny() {
+  for (AnyTrain& t : any_trains) t.angle = 0;
+  for (AnyMotor& a : any_motors) {
+    if (a.joint >= 0) a.zero = qpos(a.joint);
+    if (a.port >= 0) { MotorState& ms = motors()[a.port]; ms.raw_deg = ms.zero_deg = ms.hold_deg = 0; }
   }
 }
 

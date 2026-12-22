@@ -682,6 +682,7 @@ def write_xml(folder, model, shapes, source):
     world = open(os.path.join(HERE, '..', 'model', 'world.xml')).read()
     world = world[world.index('<mujoco'):]
     world = world.replace('meshdir="meshes"', 'meshdir="%s/meshes" balanceinertia="true"' % base)
+    world = re.sub(r'(<compiler[^>]*/>)', r'\1\n  <size memory="256M"/>', world, count=1)     # room for a robot with many touching parts
     world = world.replace('file="field.xml"', 'file="%s/field.xml"' % base).replace('file="pieces.xml"', 'file="%s/pieces.xml"' % base)
     open(os.path.join(folder, 'world.xml'), 'w').write('<!-- The field (sim3d/model) with this robot. Written by sim3d/tools/build_any.py. -->\n' + world)
 

@@ -52,8 +52,9 @@ def compiler():
     return cxx.group(1), (re.search(r'^FLAGS=(.*)$', out, re.M) or [None, ''])[1].split()
 
 
-def build(code, say=print):
-    """Compiles a code folder with the engine. Returns the program's path."""
+def build(code, say=print, v4=False):
+    """Compiles a code folder with the engine. Returns the program's path. v4: with V4's ports from its config.hpp, to run
+    its hand-made model (sim3d/model) as sim3d/run-sim3d.sh does."""
     code = os.path.abspath(code)
     if not os.path.isdir(os.path.join(code, 'src')) or not os.path.exists(os.path.join(code, 'include', 'main.h')):
         raise SystemExit('%s isn\'t a PROS project: it needs src/ and include/main.h.' % code)
@@ -65,7 +66,7 @@ def build(code, say=print):
     headers = sorted(files_under(os.path.join(code, 'include'), ('.h', '.hpp', '.ipp', '.inc')))
     engine = [os.path.join(ROOT, p) for p in ('sim/sim-hooks.h', 'sim/sim-engine.h', 'sim/drive-model.h', 'sim/pros/pros-sim.h', 'sim3d/any-robot.h')]
     engine += sorted(files_under(os.path.join(ROOT, 'sim', 'rw'), ('.h', '.hpp')))
-    key = digest(cxx, flags, rw, *[os.path.relpath(h, code) + digest(read(h)) for h in headers], *[digest(read(h)) for h in engine if os.path.exists(h)])
+    key = digest(read(__file__), cxx, flags, rw, *[os.path.relpath(h, code) + digest(read(h)) for h in headers], *[digest(read(h)) for h in engine if os.path.exists(h)])
     inc = os.path.join(BUILD, 'include-' + key)
     if not os.path.isdir(inc):
         tmp = '%s.%d' % (inc, os.getpid())
@@ -80,13 +81,19 @@ def build(code, say=print):
                 to, text = os.path.join(tmp, 'pros' if stand_in else 'include', rel), read(h)
             os.makedirs(os.path.dirname(to), exist_ok=True)
             open(to, 'wb').write(text)
+        for h in ['api.h'] + [os.path.relpath(f, os.path.join(ROOT, 'include')) for f in files_under(os.path.join(ROOT, 'include', 'pros'), ('.h', '.hpp'))]:
+            to = os.path.join(tmp, 'pros', h)           # any of PROS's that the project doesn't have a copy of
+            if not os.path.exists(to):
+                os.makedirs(os.path.dirname(to), exist_ok=True)
+                as_is = os.path.basename(h) in ('error.h', 'colors.h', 'colors.hpp')
+                open(to, 'wb').write(read(os.path.join(ROOT, 'include', h)) if as_is else b'#include "pros-sim.h"\n')
         os.makedirs(os.path.join(tmp, 'include'), exist_ok=True)
         try:
             os.replace(tmp, inc)
         except OSError:                                 # another run made it meanwhile
             shutil.rmtree(tmp, ignore_errors=True)
     mujoco = os.path.join(ROOT, 'sim3d', '.deps', 'mujoco')
-    args = ['-std=gnu++20', '-O2', '-w', *flags, '-DRW_SIM_PROS', '-DSIM3D_ANY_ROBOT', '-I', inc + '/include', '-I', inc + '/include/rw', '-I', inc + '/pros',
+    args = ['-std=gnu++20', '-O2', '-w', *flags, '-DRW_SIM_PROS', *([] if v4 else ['-DSIM3D_ANY_ROBOT']), '-I', inc + '/include', '-I', inc + '/include/rw', '-I', inc + '/pros',
             '-I', ROOT + '/sim/pros', '-I', ROOT + '/sim', '-I', mujoco + '/include', '-pthread']
     sources = [s for s in files_under(os.path.join(code, 'src'), ('.cpp', '.cc', '.c')) if os.sep + os.path.join('src', 'rw') + os.sep not in s]
     if rw:
@@ -97,7 +104,7 @@ def build(code, say=print):
     objects, jobs = [], []
     os.makedirs(os.path.join(BUILD, 'obj'), exist_ok=True)
     for s in sources:
-        o = os.path.join(BUILD, 'obj', '%s-%s.o' % (os.path.splitext(os.path.basename(s))[0], digest(key, read(s))))
+        o = os.path.join(BUILD, 'obj', '%s-%s.o' % (os.path.splitext(os.path.basename(s))[0], digest(key, v4, read(s))))
         objects.append(o)
         if not os.path.exists(o):
             jobs.append((s, o))
@@ -118,16 +125,18 @@ def build(code, say=print):
         with ThreadPoolExecutor(max_workers=max(1, min(4, (os.cpu_count() or 2) - 2))) as ex:
             bad = [(s, text) for s, rc, text in ex.map(one, jobs) if rc]
         if bad:
-            raise SystemExit('The code didn\'t compile for the simulator:\n\n' + '\n'.join('%s\n%s' % (os.path.relpath(s, code), t[-3000:]) for s, t in bad[:3]))
+            raise SystemExit('The code didn\'t compile for the simulator:%s\n\n' % brain_only(''.join(t for _, t in bad)) + '\n'.join('%s\n%s' % (os.path.relpath(s, code), t[-3000:]) for s, t in bad[:3]))
     part = '%s.%d' % (program, os.getpid())
     r = subprocess.run([cxx, *objects, '-L', mujoco + '/lib', '-lmujoco', '-Wl,-rpath,' + mujoco + '/lib', '-o', part, '-pthread'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if r.returncode:
-        hint = ''
-        if re.search(r'lemlib|okapi|ez::', r.stdout, re.I):
-            hint = '\nThis project uses a library that only comes built for the V5 brain, so it can\'t run on this computer.'
-        raise SystemExit('The code didn\'t link for the simulator:%s\n\n%s' % (hint, r.stdout[-3000:]))
+        raise SystemExit('The code didn\'t link for the simulator:%s\n\n%s' % (brain_only(r.stdout), r.stdout[-3000:]))
     os.replace(part, program)
     return program
+
+
+def brain_only(errors):
+    m = re.search(r'\b(lemlib|okapi|liblvgl|lvgl|ez)\b', errors, re.I)
+    return '\nIt uses %s, a library that only comes built for the V5 brain: code that calls it can\'t run on this computer.' % m.group(1) if m else ''
 
 
 def robot_folder(name):

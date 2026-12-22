@@ -29,11 +29,7 @@ int main(int argc, char** argv) {
     else if (arg == "--out") output = next();
     else if (arg == "--viewer") viewer = next();
   }
-  static double x = 0, y = 0;
-  rwsim::BeliefSource belief;
-  belief.x = &x;
-  belief.y = &y;
-  rwsim::setup(robot, world, belief);
+  rwsim::setup(robot, world, rwsim::BeliefSource{});
   initialize();
   if (ports) {
     std::printf("PORTS {\"motors\":[");
