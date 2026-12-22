@@ -380,6 +380,7 @@ static void wallStackBench() {
             turnToPoint(ax, ay, 1, 600);
         }
     }
+    if (std::getenv("WS_PULL")) clawPullIn(std::atoi(std::getenv("WS_PULL")));
     driveTo(in, 1500, true, v);
     double pv = std::getenv("WS_PV") ? std::atof(std::getenv("WS_PV")) : v * 0.5;
     int pms = std::getenv("WS_PMS") ? std::atoi(std::getenv("WS_PMS")) : 300;

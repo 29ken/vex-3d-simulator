@@ -49,6 +49,7 @@ constexpr double WALL_PUSH = 1.5;                   // swing ends this far short
 constexpr double WALL_PUSH_STOP_SHORT = 0;          // push stops this far short; raise it if the robot bumps the wall, in
 constexpr double WALL_PUSH_VOLTS = 6;               // push onto the stack
 constexpr int WALL_PUSH_MS = 500;                   // time limit for the push
+constexpr int WALL_PULL_MS = 800;                   // rollers at full power this long from the push on, stalled or not (TODO: practice)
 constexpr double WALL_BACK_OUT_VOLTS = 12;          // back-out from the wall
 constexpr double WALL_BACK_OUT_STOP_EARLY_DEG = 10; // a back-out before a toggle is cut off this early, to end parallel to the wall
 constexpr double WALL_CURVING_IN_STOPS_SHORT = 1;   // curving in: the path runs this far past the swing's start, in
@@ -477,6 +478,7 @@ void grabWallStack(Pt stack, double nextLift, std::vector<Waypoint> through, dou
     logStep("swung to face it");
 
     double push = std::clamp(distanceTo(onField(aim)) - stackAhead - WALL_PUSH_STOP_SHORT, 0.0, 2 * WALL_PUSH);  // from where the swing really ended, in
+    clawPullIn(WALL_PULL_MS);  // the side cups stall the rollers; keep pulling instead of dropping to a light hold
     driveTo(push, slowedLimit(WALL_PUSH_MS), true, cappedVolts(WALL_PUSH_VOLTS));
     driveChassis(0, 0);
     pros::delay(CLAW_PULL_IN_MS);

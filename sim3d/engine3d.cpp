@@ -1194,6 +1194,8 @@ void changeModel() {
     for (int g = 0; g < m->ngeom; g++) if (which(g)) m->geom_friction[3 * g] = setting(name, m->geom_friction[3 * g]);
   };
   friction("SIM3D_PIECE_FRICTION", [&](int g) { return kindOf(m->geom_bodyid[g]) != 0; });
+  // The field's walls (field.xml's "wall*" boxes; aluminium rails and polycarbonate panels)
+  friction("SIM3D_WALL_FRICTION", [&](int g) { const char* n = mj_id2name(m, mjOBJ_GEOM, g); return n && std::strncmp(n, "wall", 4) == 0; });
   friction("SIM3D_TILE_FRICTION", [&](int g) { const char* n = mj_id2name(m, mjOBJ_GEOM, g); return n && std::strcmp(n, "tiles") == 0; });
   // The toggles' mounts (field.xml's class "mount"): fixed, above the pieces' and toggles' priority, and not the tiles
   friction("SIM3D_TOGGLE_FRICTION", [&](int g) { return root(g) != robot_body && m->geom_priority[g] == 2 && m->geom_contype[g] == 1; });
