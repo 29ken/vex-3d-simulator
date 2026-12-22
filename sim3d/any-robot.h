@@ -274,6 +274,17 @@ void stepDriveAny(double dt) {
   }
 }
 
+// Whether the motor on this joint turns a claw's one-way rollers (they follow it): then it has motorPush()'s claw curve
+bool turnsClawRollers(int joint) {
+  for (const AnyOneWay& o : any_oneways) {
+    if (o.joint == joint) return true;
+    for (const AnyFollow& f : any_follows)
+      if (f.joint == o.joint)
+        for (const AnyTerm& t : f.terms) if (t.joint == joint) return true;
+  }
+  return false;
+}
+
 void stepMechanismsAny() {
   for (auto& entry : any_actuator) {
     int j = entry.first, act = entry.second;
@@ -286,7 +297,7 @@ void stepMechanismsAny() {
       bool lift = j == any_winch;
       if (lift && lift_idle_hold && ms.mode == 1 && ms.command == 0) { use.mode = 0; use.stop_mode = 2; }
       double stall = stallTorque(use, a.watts < 8);
-      Push f = motorPush(use, stall);
+      Push f = motorPush(use, stall, a.watts < 8 && turnsClawRollers(j), k * v);
       A += k * (f.a - f.b * k * a.zero); B += k * k * f.b; C += k * k * f.c; most += std::fabs(k) * stall;
       f.a -= f.b * k * a.zero;
       double force = clampTo(f.a + f.b * k * q + f.c * k * v, -stall, stall);
@@ -383,22 +394,30 @@ double robotOverlap(int body, bool skip_arms) {
   return deepest;
 }
 
+// Arms whose stops leave out the CAD's pose (fixes.json: a claw drawn further shut than it goes) start at the nearer stop
+void startArmsAny() {
+  for (int j : any_arms)
+    if (m->jnt_limited[j]) d->qpos[m->jnt_qposadr[j]] = clampTo(0, m->jnt_range[2 * j], m->jnt_range[2 * j + 1]);
+  settleFollowers();
+}
+
 // The preload in the robot's grip: standing on the tiles in front, moved back until it meets the robot (its arms
 // opened first, if it has arms that swing sideways), then the arms closed until they just touch it
 void placePreloadAny(Piece& p) {
   mjtNum* pq = d->qpos + m->jnt_qposadr[m->body_jntadr[p.body]];
-  std::vector<std::pair<int, double>> arms;  // joint, its angle when open
+  struct Arm { int first; double second, shut; };  // joint, its angle when open and when shut
+  std::vector<Arm> arms;
   for (int j : any_arms) {
     if (std::fabs(m->jnt_axis[3 * j + 2]) < 0.7 || !m->jnt_limited[j]) continue;
     double lo = m->jnt_range[2 * j], hi = m->jnt_range[2 * j + 1];
-    arms.push_back({j, std::fabs(lo) > std::fabs(hi) ? lo : hi});
+    arms.push_back({j, std::fabs(lo) > std::fabs(hi) ? lo : hi, clampTo(0, lo, hi)});
   }
   auto pose = [&](double y, double open) {
     const mjtNum* R = d->xmat + 9 * robot_body;
     double local[3] = {0, y, p.half_length + 0.02};
     for (int i = 0; i < 3; i++) pq[i] = d->xpos[3 * robot_body + i] + R[3 * i] * local[0] + R[3 * i + 1] * local[1] + R[3 * i + 2] * local[2];
     for (int i = 0; i < 4; i++) pq[3 + i] = d->qpos[robot_qpos + 3 + i];
-    for (auto& a : arms) d->qpos[m->jnt_qposadr[a.first]] = a.second * open;
+    for (auto& a : arms) d->qpos[m->jnt_qposadr[a.first]] = a.shut + (a.second - a.shut) * open;
     settleFollowers();
   };
   double y = 20;

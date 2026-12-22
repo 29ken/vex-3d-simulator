@@ -98,7 +98,17 @@ const double WHEEL_RADIUS = 1.375;      // 2.75 in omni wheels
 // V5 motors. 11W: 2.1 N m stall torque with the 100 rpm cartridge, 2.5 A current limit. 5.5W: about half.
 const double NM = 1550.0031;            // kg in^2 / s^2 per N m (this simulator works in inches)
 const double STALL_11W_100RPM = 2.1 * NM;
-const double STALL_55W_200RPM = 0.5 * NM;  // ESTIMATE
+const double STALL_55W_200RPM = 0.5 * NM;  // VEX: "maximum torque is 0.5 Nm"
+// A 5.5W motor's push at 12 V, from VEX's page on it ("maximum power is 5.5W", "maximum torque is 0.5 Nm", 200 rpm, "free
+// speed is software-limited by the motor's processor ... to allow top speed under loads"): the motor inside could go
+// faster than 200 rpm, so with a light load it still turns at 200. A straight line from 0.7 N m at 0 rpm to 0 at 300 rpm
+// makes 5.5 W at its best speed; under it, never more than 0.5 N m, and never faster than 200 rpm. Both the
+// 300 rpm and the straight line are ESTIMATES: a web search's summary of a VEX Forum thread (145625) gave "around 150% of
+// the rated maximum velocity", but the thread itself couldn't be opened to check. They fit Ken's video: the claw's wheels
+// turn at 400 rpm (the motor at 200) while it drags both arms. Only the claw's motor uses it. The toggle's ratchet motor is
+// a 5.5W too, but keeps the plain line (0.5 N m at 0 rpm to 0 at 200) its flips were checked with: with this one, one sweep
+// of the flaps rolls the toggle two faces, not one (sim3d/tools/mechtest flip), and nothing measured says which is real.
+const double LINE_55W = 1.4, LINE_FREE_55W = 1.5;  // the line's torque at 0 rpm / the most it gives; its free speed / 200 rpm
 const double HOLD_FULL_DEG = 5;         // motor HOLD: full torque this far off the held angle (ESTIMATE)
 const double STALL_MA_11W = 2500, STALL_MA_55W = 1800;  // current at stall (the 11W's limit; 5.5W ESTIMATE)
 // The ratchet's pawls (CAD, Ratchet V2): an HS 12T on the axle and two pawls, a click every 30 deg
@@ -205,7 +215,7 @@ int j_winch = -1, j_axle = -1, j_lift[3] = {-1, -1, -1}, j_claw_shaft = -1, j_cl
     j_slip_r = -1, j_roller_l = -1, j_roller_r = -1, j_flaps = -1;
 int t_string = -1, t_pawl = -1, t_arm_l = -1, t_arm_r = -1, e_flap_chain = -1;
 int a_lift = -1, a_ratchet = -1, a_claw = -1;
-double claw_open_range = 1;              // radians from shut to fully open (the arms' tendons' range)
+double claw_shut = 0, claw_wide = 1;     // each arm's opening at its two stops, radians from the CAD's pose (its tendon's range)
 // Bodies the replay moves, and where each sits in the robot's frame with every joint at 0 (the CAD's pose)
 // The robot's moving bodies with shapes (robot.xml: the lift's stages, the claw's arms and rollers, the flaps and
 // their bending ends...): every body on the robot that has a shape, found in the model
@@ -292,7 +302,7 @@ double pawlRho() { return qpos(j_axle) - qpos(j_winch); }
 double& pawlSeat() { return m->tendon_range[2 * t_pawl + 1]; }
 // A claw arm's opening (+ = open, 0 = shut): its turn on its pivot shaft plus the shaft's turn (robot.xml arm_l/_r)
 double armOpen(int side) { return side ? qpos(j_slip_r) - qpos(j_claw_shaft_r) : qpos(j_slip_l) - qpos(j_claw_shaft); }
-double clawOpen() { if (j_slip_l < 0) return 0; return clampTo((armOpen(0) + armOpen(1)) / 2 / claw_open_range, 0, 1); }
+double clawOpen() { if (j_slip_l < 0) return 0; return clampTo(((armOpen(0) + armOpen(1)) / 2 - claw_shut) / (claw_wide - claw_shut), 0, 1); }
 // A fixed tendon's coefficient for one of its joints
 void setTendonCoef(int tendon, int joint, double coef) {
   for (int w = m->tendon_adr[tendon]; w < m->tendon_adr[tendon] + m->tendon_num[tendon]; w++)
@@ -501,11 +511,21 @@ void stepSkid2d() {
 // +-stall. The speed term goes to MuJoCo as part of the actuator, so its step handles it implicitly (stable with
 // the mechanisms' small inertias).
 struct Push { double a = 0, b = 0, c = 0, stall = 0; };
-Push motorPush(const MotorState& s, double stall) {
+Push motorPush(const MotorState& s, double stall, bool claw_motor, double speed) {
   double free = s.free_rpm * 2 * PI / 60;
   Push f;
   f.stall = stall;
-  if (s.mode == 1) {
+  if (s.mode == 1 && claw_motor) {
+    f.a = LINE_55W * stall * s.command / 12.0;
+    f.c = -LINE_55W * stall / (LINE_FREE_55W * free);
+    // At its top speed the firmware takes off as much push as it needs to: a steep line down to 0 at 2% over it
+    double way = speed > 0 ? 1 : -1, cap = 1.02 * free;
+    double steep = -stall / (0.02 * free);
+    if (s.command * way > 0 && std::fabs(steep * (std::fabs(speed) - cap)) < std::fabs(f.a + f.c * speed)) {
+      f.a = -steep * cap * way;
+      f.c = steep;
+    }
+  } else if (s.mode == 1) {
     f.a = stall * s.command / 12.0;          // volts (0 V: the windings short, so it brakes)
     f.c = -stall / free;
   } else if (s.mode == 2) {
@@ -525,14 +545,14 @@ Push motorPush(const MotorState& s, double stall) {
 }
 // Sets actuator `act` to these motors' pushes added up, and each motor's encoder and current from the
 // mechanism's angle (motor radians) and speed. `idle_hold`: 0 V holds (SIM3D_LIFT_IDLE=hold).
-void driveMotors(int act, const std::vector<int32_t>& ports, bool is55W, double angle, double speed, bool idle_hold = false) {
+void driveMotors(int act, const std::vector<int32_t>& ports, bool is55W, double angle, double speed, bool idle_hold = false, bool claw_motor = false) {
   double a = 0, b = 0, c = 0, stall_sum = 0;
   for (int32_t p : ports) {
     MotorState& ms = motors()[p];
     MotorState use = ms;
     if (idle_hold && ms.mode == 1 && ms.command == 0) { use.mode = 0; use.stop_mode = 2; }
     double stall = stallTorque(ms, is55W);
-    Push f = motorPush(use, stall);
+    Push f = motorPush(use, stall, claw_motor, speed);
     a += f.a; b += f.b; c += f.c; stall_sum += stall;
     double force = clampTo(f.a + f.b * angle + f.c * speed, -stall, stall);
     ms.current_ma = (use.mode == 0 && use.stop_mode == 0) ? 0 : 100 + ((is55W ? STALL_MA_55W : STALL_MA_11W) - 100) * std::fabs(force) / stall;
@@ -571,7 +591,7 @@ void stepMechanisms() {
   double rho = pawlRho(), &seat = pawlSeat(), tooth = PAWL_DEG * PI / 180;
   if (rho < seat - tooth) seat -= tooth * std::floor((seat - rho) / tooth);
   // The claw motor turns the robot-left pivot shaft (+ = pulling in)
-  if (claw_port >= 0) driveMotors(a_claw, {claw_port}, true, qpos(j_claw_shaft), qvel(j_claw_shaft));
+  if (claw_port >= 0) driveMotors(a_claw, {claw_port}, true, qpos(j_claw_shaft), qvel(j_claw_shaft), false, true);
   // (The pivot shafts drag their arms round by the friction on slip_l and slip_r: MuJoCo does that)
   // The rollers' one-way locks: a roller can't turn outward more than its backlash
   for (int j : {j_roller_l, j_roller_r}) {
@@ -884,6 +904,14 @@ std::string piecePose(int i) {
   return o.str();
 }
 
+// The claw's rollers (the shafts with a one-way lock), for the replay: their joint, and which way (+1 or -1) pulls in
+std::vector<std::pair<int, double>> clawRollers() {
+  if (!any_robot) return {{j_roller_l, 1.0}, {j_roller_r, 1.0}};
+  std::vector<std::pair<int, double>> all;
+  for (const AnyOneWay& o : any_oneways) all.push_back({o.joint, o.sign > 0 ? 1.0 : -1.0});
+  return all;
+}
+
 void recordSample(bool all_pieces) {
   Sample s{};
   s.t = now_ms / 1000.0;  // the program's clock, as in the route's own log (the auton starts after initialize())
@@ -954,6 +982,7 @@ void recordSample(bool all_pieces) {
     double sigma = flaps_sweep_down ? 1 : -1, w = qpos(j_winch);
     s.ch = {sigma * w, -sigma * w, -sigma * axleAngle(), sides[0].angle, sides[1].angle};
   }
+  for (auto& r : clawRollers()) s.ch.push_back(r.second * qvel(r.first) * 60 / (2 * PI));  // rpm, + = pulling in
   std::string mov;
   for (size_t i = 0; i < toggles.size(); i++) {
     Toggle& t = toggles[i];
@@ -1136,7 +1165,8 @@ void loadWorld() {
   if (missing) std::_Exit(1);
   sides[0].wheels[0] = 0; sides[0].wheels[1] = 1;
   sides[1].wheels[0] = 2; sides[1].wheels[1] = 3;
-  claw_open_range = m->tendon_range[2 * t_arm_l + 1];
+  claw_shut = m->tendon_range[2 * t_arm_l];
+  claw_wide = m->tendon_range[2 * t_arm_l + 1];
   }
   if (missing) std::_Exit(1);
   robot_qpos = m->jnt_qposadr[m->body_jntadr[robot_body]];
@@ -1460,10 +1490,11 @@ void setupV4() {
       m->jnt_stiffness[j] = k;
     }
   FLAP_STIFF = flap_joints.empty() ? 0 : m->jnt_stiffness[flap_joints[0]] / per_hinge;
-  double arm_open = envOr("SIM3D_CLAW_OPEN_DEG", 0);
-  if (arm_open > 0) {
-    m->tendon_range[2 * t_arm_l + 1] = m->tendon_range[2 * t_arm_r + 1] = arm_open * PI / 180;
-    claw_open_range = arm_open * PI / 180;
+  claw_shut = envOr("SIM3D_CLAW_SHUT_DEG", claw_shut * 180 / PI) * PI / 180;
+  claw_wide = envOr("SIM3D_CLAW_OPEN_DEG", claw_wide * 180 / PI) * PI / 180;
+  for (int t : {t_arm_l, t_arm_r}) {
+    m->tendon_range[2 * t] = claw_shut;
+    m->tendon_range[2 * t + 1] = claw_wide;
   }
 
   sides[0].ports = robot.left_ports;
@@ -1477,6 +1508,15 @@ void setupV4() {
 #endif
   for (int32_t p : lift_ports) motors()[p].stopping = 2;
 
+}
+
+// One claw arm opened by this angle (radians from the CAD's pose) with its pivot shaft at 0, its roller turned to match (the
+// chain: 2x) and that roller's one-way lock set where it is
+void poseArm(int side, double angle) {
+  int ja = side ? j_slip_r : j_slip_l, jr = side ? j_roller_r : j_roller_l;
+  d->qpos[m->jnt_qposadr[ja]] = angle;  // with the pivot shafts at 0, the arm's turn on its shaft is its opening
+  d->qpos[m->jnt_qposadr[jr]] = 2 * angle;
+  m->jnt_range[2 * jr] = 2 * angle - ROLLER_BACKLASH;
 }
 
 void startOnField() {
@@ -1502,6 +1542,9 @@ void startOnField() {
     d->qpos[m->jnt_qposadr[j_axle]] = FLAP_PARK_DEG * PI / 180 / k;
     pawlSeat() = pawlRho();
   }
+  // The claw's arms at their shut stop (0 is the CAD's pose); the preload opens them, below
+  if (any_robot) startArmsAny();
+  else for (int side = 0; side < 2; side++) poseArm(side, claw_shut);
   mj_forward(m, d);
 
   // The preload (SIM3D_PRELOAD=none for none): standing on the tiles in the claw, against the backstop, with the
@@ -1540,18 +1583,15 @@ void startOnField() {
       toRobot(d->xanchor + 3 * ja, pivot);  // the arm's pivot and the roller's axle (the bodies' frames are on the robot's)
       toRobot(d->xanchor + 3 * jr, roll);
       double sgn = side ? -1 : 1;  // + opens: the left arm turns about +z, the right about -z
-      double angle = 0;
+      double angle = claw_shut;
       for (int step = 0; step <= 1000; step++) {
-        angle = claw_open_range * step / 1000.0;
-        double c = std::cos(sgn * angle), s = std::sin(sgn * angle);
+        angle = claw_shut + (claw_wide - claw_shut) * step / 1000.0;
+        double c = std::cos(sgn * (angle - claw_shut)), s = std::sin(sgn * (angle - claw_shut));  // (roll: where it is shut)
         double rx = pivot[0] + c * (roll[0] - pivot[0]) - s * (roll[1] - pivot[1]);
         double ry = pivot[1] + s * (roll[0] - pivot[0]) + c * (roll[1] - pivot[1]);
         if (std::hypot(rx - piece_at[0], ry - piece_at[1]) >= p.radius + 1.0 + 0.01) break;
       }
-      d->qpos[m->jnt_qposadr[ja]] = angle;  // with the pivot shafts at 0, the arm's turn on its shaft is its opening
-      // The chain: the roller turns 2x (its pivot shaft against its arm)
-      d->qpos[m->jnt_qposadr[jr]] = 2 * angle;
-      m->jnt_range[2 * jr] = 2 * angle - ROLLER_BACKLASH;
+      poseArm(side, angle);
     }
     mj_forward(m, d);
     events.clear();
@@ -1765,6 +1805,23 @@ std::string scoreReport(std::ostringstream& json) {
     for (const AnyChannel& c : any_channels) { data << comma << "\"" << c.name << "\""; comma = ","; }
     for (int j : any_shown) { data << comma << "\"" << (m->jnt_type[j] == mjJNT_SLIDE ? "in:" : "deg:") << mj_id2name(m, mjOBJ_JOINT, j) << "\""; comma = ","; }
   } else data << "\"winch\",\"carrier\",\"axle\",\"wheel_l\",\"wheel_r\"";
+  const std::vector<std::pair<int, double>> rollers = clawRollers();
+  for (auto& r : rollers) data << ",\"rpm:" << mj_id2name(m, mjOBJ_BODY, m->jnt_bodyid[r.first]) << "\"";
+  // Each claw roller's axle, in the robot's frame at the CAD pose (the drawing marks one spoke of its wheels)
+  data << "],\"rollers\":[";
+  for (size_t i = 0; i < rollers.size(); i++) {
+    int j = rollers[i].first, b = m->jnt_bodyid[j];
+    size_t k = std::find(mech_body.begin(), mech_body.end(), b) - mech_body.begin();
+    if (k == mech_body.size()) continue;
+    mjtNum at[3], axis[3];
+    mju_rotVecQuat(at, m->jnt_pos + 3 * j, mech_cad_quat[k].data());
+    mju_rotVecQuat(axis, m->jnt_axis + 3 * j, mech_cad_quat[k].data());
+    data << (i ? "," : "") << "{\"body\":\"" << mech_name[k] << "\",\"at\":[";
+    for (int c = 0; c < 3; c++) data << (c ? "," : "") << fmt3(at[c] + mech_cad_pos[k][c]);
+    data << "],\"axis\":[";
+    for (int c = 0; c < 3; c++) data << (c ? "," : "") << fmt4(axis[c]);
+    data << "]}";
+  }
   data << "],\"anyRobot\":" << (any_robot ? "true" : "false") << ",\"movable\":[";
   for (size_t i = 0; i < toggles.size(); i++) data << (i ? "," : "") << "\"" << toggles[i].name << "\"";
   data << "],\"toggles\":" << toggle_json.str() << ",\"believes\":" << (belief.x ? "true" : "false") << ",\"robotKg\":" << fmt3(m->body_subtreemass[robot_body]);

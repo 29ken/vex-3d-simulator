@@ -138,16 +138,27 @@ picker.
       (900, `include/claw.hpp`) means the code says "gripped" on nothing and drops
       the rollers to `CLAW_GRIP_POWER` before the piece arrives. The autons start
       the claw at the start of each approach, so this decides every grab after the
-      preload. In the 3D simulator it reads about 1080 mA and no grab after the
-      preload works (`sim3d/README.md`, "What the runs showed", point 4).
+      preload. In the 3D simulator it reads about 680 mA (`sim3d/README.md`, "The
+      claw"), but that rests on estimates.
+- [ ] **Measure the claw, for its CAD** (5 min, a ruler). In Ken's video the real
+      claw isn't the size of "V4 Roller Claw (draft from photos)":
+      - [ ] pivot shaft to roller shaft, middle to middle (CAD 3.90 in, the video
+            looks like 2.65)
+      - [ ] each flex wheel's middle above the tiles, lift down (CAD 1.44, 3.76 and
+            6.86 in; the video looks like 2.1, 5.0 and 6.8)
+      - [ ] between the two roller shafts, the claw shut and fully open (the video:
+            about 3.0 and 6.2 in)
 - [ ] **One auton grab of a loose Cup+Pin**, with `grabLoosePiece` as the routes
       run it (the claw starts at the start of the approach): does the claw still
       pull the piece in when it gets there, or are the arms shut and the rollers
       stopped?
+- [ ] **Does one flip turn the toggle one face or two?** With the claw motor's
+      strength on the ratchet motor too, the 3D simulator turns it two, to the
+      other alliance's colour. If the real one does that, flip with less voltage.
 - [ ] **Does a pin slide down in the claw?** Take a standing pin off the tiles,
       mark on the pin where the rollers touch it, raise the lift and drive a
-      little. In the 3D simulator the pin slides about 0.9 in down and tilts about
-      18 degrees, so at `LIFT_ALLIANCE_GOAL` its tip is about level with the
+      little. In the 3D simulator the pin slides about 1.3 in down and tilts about
+      15 degrees (its claw has the CAD's wheel heights, which look wrong), so at `LIFT_ALLIANCE_GOAL` its tip is about level with the
       alliance goal's rim when it is let go: it drops in only when the claw is
       within about 0.3 in of the goal's middle. If the real one slides too, a
       higher `LIFT_ALLIANCE_GOAL` gives more room.

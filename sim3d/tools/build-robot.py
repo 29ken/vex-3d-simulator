@@ -58,15 +58,24 @@ DRUM_R = 0.25           # ESTIMATE: in of string per radian of winch (a 0.5 in d
 LIFT_TRAVEL = 10.0      # ESTIMATE: in each stage slides. Nothing in the CAD stops a stage; the carriage (5 in) on
                         # stage 2 (15 in) can rise 10 in before its top passes stage 2's top, and the equalities tie all
                         # three stages together, so all three get 10 (stage overlaps then 5 and 5.25 in). Claw travel 30 in.
-ARM_OPEN_DEG = 80       # ESTIMATE: how far each claw arm opens, from Ken's video ~/Downloads/IMG_0953.mov (arms swing
-                        # out to about the sides). 0 is the CAD pose, rollers 0.336 in apart: the closed stop (inferred)
+# How far the claw's arms swing, as the distance between the two rollers' axles. Measured in Ken's video of the real claw
+# (~/Downloads/IMG_0953.mov, 2026-12-21), scaled by its 2 in wheels: a camera fitted to six frames, to 1 to 2 px. Shut with
+# nothing in it (the wheels spinning) 2.9 to 3.3 in; open 6.0 to 6.4 in. A distance, not an angle, because the CAD's arms
+# are longer (3.90 in from pivot to roller) than the real ones look (2.65 +- 0.15 in in the video): the gap a piece has to
+# fit through is right either way, and stays right when the CAD's arms are corrected.
+WHEELS_OPEN = 6.2
+# Shut, the arms go to the CAD's pose, wheels 2.34 in apart: closer than the real ones, on purpose. The real wheels are 4.2
+# to 4.6 in apart on a pin, so its arms can still close 1.2 to 1.6 in on it. With the CAD's longer arms a pin sits with the
+# wheels only about 3.6 in apart, and a stop at the real 3.0 in leaves 0.6 in: an arm reaches it when the pin moves to one
+# side, and the pin drops (sim3d/README.md, "The claw"). Use the real distance once the CAD's claw is measured and corrected.
+ARM_SHUT_DEG = 0
 NM = 1550.0031          # kg in^2 / s^2 per N m (the simulator works in inches)
 ROTOR_11W = 2e-6 * NM   # ESTIMATE: kg in^2, an 11 W motor's rotor (no VEX figure; typical of a ~40 mm, ~20 g brushless rotor)
 ROTOR_55W = 1e-6 * NM   # ESTIMATE: a 5.5 W motor's rotor, half the 11 W's
 CARTRIDGE_GREEN = 18    # the lift motors' cartridge, 200 rpm green (src/sub/lift.cpp): rotor turns per output turn
 CARTRIDGE_55W = 18      # ESTIMATE: the 5.5 W motor's fixed 200 rpm taken as the same 18 : 1 inside
-ROLLER_DRAG = 0.02 * NM     # ESTIMATE: kg in^2/s^2, each claw roller's friction (flex-wheel shaft in bearing flats and
-                            # its chain). It is what swings an arm shut while the motor pulls in: the arm gets twice it
+ROLLER_DRAG = 0.01 * NM     # ESTIMATE: kg in^2/s^2, each claw roller's friction (flex-wheel shaft in bearing flats and
+                            # its chain). It helps swing an arm shut while the motor pulls in: the arm gets twice it
 ARM_DRAG = 0.005 * NM       # ESTIMATE: each claw arm's friction about its pivot (must stay under 2 x ROLLER_DRAG)
 FLAP_DRAG = 0.01 * NM       # ESTIMATE: the toggle shaft's friction (bearing flats and the 150-link chain); holds the
                             # flaps where they are against their own weight (about 0.005 N m) with no motor
@@ -92,19 +101,25 @@ FLAP_BEND_DEG = 75          # ESTIMATE: how far each hinge can fold (the rubber 
 FLAP_BEND_ARMATURE = 0.0005 # kg in^2 on each hinge: numerical only. A 0.3 g piece of flap on a stiff spring rings faster
                             # than the 1 ms step can follow; this slows it to under that, and changes nothing that
                             # happens slower than about 1 ms
-CLAW_DRAG = 0.1 * NM        # ESTIMATE: kg in^2/s^2, the friction between each pivot shaft and its arm's bearings (a
-                            # shaft in a bearing flat, plus the chain): what swings the arms with the shaft (Ken's video
-                            # ~/Downloads/IMG_0953.mov: the arms swing shut as the rollers start), and all that squeezes
-                            # a piece. Not measured: chosen where this model's claw holds a pin through a full-power
-                            # drive and reverse (sim3d/tools/mechtest claw: holds from 0.08 to 0.2 N m; at 0.05 and
-                            # below the pin slides down out of it; at 0.3 the arms stall the motor before the rollers
-                            # pull). SIM3D_CLAW_DRAG (N m)
+CLAW_DRAG = 0.06 * NM       # kg in^2/s^2, the friction between each pivot shaft and its arm's bearings (a shaft in a bearing
+                            # flat, plus the chain): what swings the arms with the shaft. From Ken's video
+                            # (~/Downloads/IMG_0953.mov), two ways: the real arms swing shut in about 0.1 s (with this,
+                            # and twice ROLLER_DRAG, 0.13 s here), and with nothing in the claw
+                            # the wheels turn at the motor's full speed (400 rpm), so both arms together drag less than
+                            # the 0.23 N m the motor still has there. SIM3D_CLAW_DRAG (N m)
 PAWL_DAMPING = 0.005        # ESTIMATE: kg in^2/s between the ratchet axle and the carrier (the pawls' drag clicking)
 GEARBOX_11W = 0.02 * NM     # ESTIMATE: kg in^2/s^2, the friction of an unpowered 11 W motor's gears turned from its
                             # output (two on the winch: the lift's weight, about 0.17 N m there, still lowers it)
 GEARBOX_55W = 0.01 * NM     # ESTIMATE: the same for a 5.5 W motor (the ratchet motor on the axle, the claw motor)
 STOP = "0.004 1"            # ESTIMATE: solref of the lift's, ratchet's and arms' stops, the string and the couplings: stiffer
                             # than MuJoCo's default 0.02 so the lift sits within 0.01 in of its bottom stop (4 steps)
+
+# How far an arm has turned out of the CAD's pose (radians, + = open) when the rollers' axles are `apart` inches apart
+def arm_opening(apart):
+    dx, dy = ROLLER["r"][0] - PIVOT["r"][0], ROLLER["r"][1] - PIVOT["r"][1]
+    out = (apart - (PIVOT["r"][0] - PIVOT["l"][0])) / 2
+    return math.asin(out / math.hypot(dx, dy)) - math.atan2(dx, dy)
+
 
 # ---- Masses ----
 # Densities (g/cm^3) of the CAD's materials: handbook values. With them the mesh volumes give Fusion's own group masses
@@ -947,13 +962,14 @@ def write_xml(path, shapes, mass, spin, notes, totals, flaps):
     w(f"    <!-- The pawls: the axle can't turn ahead of the carrier (the winch) past the tooth a pawl sits behind")
     w("         (the upper limit, which the engine moves; it starts at 0) -->")
     w(f'    <fixed name="pawl" limited="true" range="-1e6 0" solreflimit="{STOP}" damping="{f(PAWL_DAMPING, 4)}"><joint joint="axle" coef="1"/><joint joint="winch" coef="-1"/></fixed>')
+    shut, wide = math.radians(ARM_SHUT_DEG), arm_opening(WHEELS_OPEN)
     w(f"    <!-- Each claw arm's opening on the carriage: its turn on its shaft plus the shaft's turn. + = open, 0 = the")
-    w(f"         CAD's pose (shut, rollers 0.336 in apart: the closed stop, inferred). ESTIMATE: 0 to {ARM_OPEN_DEG} deg"
-      f" ({f(ARM_OPEN_DEG * math.pi / 180, 4)} rad),")
+    w(f"         CAD's pose (rollers' axles 2.34 in apart). From {f(math.degrees(shut), 1)} deg (ARM_SHUT_DEG) to {f(math.degrees(wide), 1)} deg (axles {f(WHEELS_OPEN)} in")
+    w("         apart: measured in Ken's video of the real claw). ESTIMATE:")
     w(f"         friction {f(ARM_DRAG, 2)} kg in^2/s^2 (must stay under 2 x the rollers' {f(ROLLER_DRAG, 2)} plus CLAW_DRAG)"
       f" and damping {f(ARM_DAMPING)} -->")
     for s_, shaft in (("l", "claw_shaft"), ("r", "claw_shaft_r")):
-        w(f'    <fixed name="arm_{s_}" limited="true" range="0 {f(ARM_OPEN_DEG * math.pi / 180, 6)}" solreflimit="{STOP}" '
+        w(f'    <fixed name="arm_{s_}" limited="true" range="{f(shut, 6)} {f(wide, 6)}" solreflimit="{STOP}" '
           f'frictionloss="{f(ARM_DRAG, 3)}" damping="{f(ARM_DAMPING)}"><joint joint="slip_{s_}" coef="1"/><joint joint="{shaft}" coef="-1"/></fixed>')
     w("  </tendon>")
     w("")

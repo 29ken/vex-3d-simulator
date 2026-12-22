@@ -78,7 +78,9 @@ It prints RW's log as usual, then:
   `field-mesh-<hash>.js` beside the page: keep them together if you move a replay).
 
 The mechanisms on their own, driven with fixed voltages and no robot code:
-`sh sim3d/tools/mechtest.sh lift` (or `claw`, `flip`, `all`).
+`sh sim3d/tools/mechtest.sh lift` (or `claw`, `intake`, `flip`, `all`). `intake` does what Ken's video of the real claw
+shows, with a loose Cup+Pin, and prints the video's numbers beside its own; `sh sim3d/tools/mechtest.sh intake NAME` also
+writes a replay of it, `sim3d/out/NAME.html`.
 
 ### Options for the 3D simulator only
 
@@ -92,8 +94,9 @@ Set before the command, e.g. `SIM3D_SIDE_GRIP=0.3 sh sim3d/run-all.sh`:
 | `SIM3D_SIDE_GRIP` | 0.2 | Omni wheels' drag sideways, as a fraction of the weight |
 | `SIM3D_SIDE_MODEL=2d` | off | Sideways, the 2D simulator's small skid instead (see below) |
 | `SIM3D_LIFT_IDLE=hold` | off | The lift holds its height at 0 V instead of sinking (see below) |
-| `SIM3D_CLAW_DRAG` | 0.1 | N·m: the pivot shafts' drag in the arms' bearings, which swings the arms and squeezes |
-| `SIM3D_CLAW_OPEN_DEG` | 80 | How far each claw arm opens |
+| `SIM3D_CLAW_DRAG` | 0.06 | N·m: the pivot shafts' drag in the arms' bearings, which swings the arms shut |
+| `SIM3D_CLAW_OPEN_DEG` | 30.8 | How far each claw arm opens, from the CAD's pose (wheels' axles 6.2 in apart) |
+| `SIM3D_CLAW_SHUT_DEG` | 0 | Where each claw arm stops when shut (0: the CAD's pose, axles 2.34 in apart; 4.9: 3.0 in, as in Ken's video) |
 | `SIM3D_PAWL_DEG` | 30 | The ratchet's click, degrees of the axle |
 | `SIM3D_FLAP_SWEEP` | down | Which way the flaps turn in a flip: `down` (their tips behind the robot move down) or `up` |
 | `SIM3D_FLAP_PARK_DEG` | 90 | Where the flaps are parked when the program starts, degrees from flat |
@@ -133,8 +136,8 @@ Set before the command, e.g. `SIM3D_SIDE_GRIP=0.3 sh sim3d/run-all.sh`:
   the pawls (they click); coming down, it drags the axle and the flaps with it, since the ratchet motor coasts.
 - **Claw, by contact:** the claw motor turns the left arm's pivot shaft; the two pivot shafts are geared together,
   and each turns its roller through a chain (2 times). Pulling in, the shafts' drag in the arms' bearings
-  (`SIM3D_CLAW_DRAG`) swings the arms shut onto the piece, and the rollers pull it back against the backstop. Then
-  the motor stalls and draws its stall current, which is how `claw.cpp` knows it has a grip. Reversed, a one-way
+  (`SIM3D_CLAW_DRAG`) swings the arms shut in about 0.1 s, and the rollers spin inward at 400 rpm until a piece comes:
+  they pull it back against the backstop. Then the motor stalls and draws its stall current, which is how `claw.cpp` knows it has a grip. Reversed, a one-way
   lock stops the rollers, so the shafts swing the arms open to their stop. What holds a piece is only the rollers'
   squeeze and friction, so a piece can slide in the claw (below). The simulator counts a piece as taken when it
   touches both arms for 30 ms with its middle no further ahead than the rollers' axles (one pushed along in front of
@@ -175,8 +178,10 @@ measure the ones that matter most. The ones marked **matters** change what the r
 | **Sideways grip** | 0.2 | omni rollers' bearing and foam drag, reasoned | sideways pull (`TODO.md`, section 2) |
 | Lift inches per degree | 0.0131 | V4 CAD: 3 cascade stages; the string's drum radius (0.25 in) isn't in the CAD | claw height at two lift readings (`TODO.md`, section 3) |
 | **Lift at 0 V** | sinks | PROS documentation | raise it and let go (`TODO.md`, section 3) |
-| **Claw drag** | 0.1 N·m per arm | chosen: the claw holds a pin through a full-power drive and reverse only from 0.08 to 0.2 (below that the pin slides out; at 0.3 the arms stall the motor first). The real claw holds pins (Ken's video) | with the claw motor held still, the force that turns an arm on its shaft, times its distance from the shaft |
-| Claw arms open | 80 degrees | Ken's video | the claw open |
+| **Claw drag** | 0.06 N·m per arm, and 0.01 per roller | Ken's video: the arms swing shut in about 0.1 s, and the empty wheels turn at the motor's full speed | with the claw motor held still, the force that turns an arm on its shaft, times its distance from the shaft |
+| Claw arms open | 6.2 in between the wheels' axles | Ken's video (6.0 to 6.4) | a ruler, the claw open |
+| **Claw arms shut** | 2.34 in, the CAD's pose | not the real one (2.9 to 3.3 in in Ken's video): see "The claw" | a ruler, the claw shut |
+| **The claw's size** | the CAD's ("draft from photos") | the real one looks different in Ken's video: see "The claw" | a ruler: pivot shaft to roller shaft, and each wheel's height |
 | **Pieces on the tiles** | friction 0.8 | no measured value found for plastic on EVA foam; from 0.6 up the claw lifts a standing pin, at 0.5 and below the pin tips over | tilt a tile with a cup on it until it slides: friction = tan(angle) |
 | Pieces on plastic and metal | friction 0.4 | plastic on plastic, reasoned | - |
 | Rubber (claw rollers, flaps) | friction 1.0 | rubber on plastic | - |
@@ -187,8 +192,46 @@ measure the ones that matter most. The ones marked **matters** change what the r
 | Ratchet click | 30 degrees | CAD: 12T and two pawls | - |
 | Preload's way up | the alliance's half up | a guess; the pin itself is red/yellow or blue/yellow (game manual <SG5>) | ask the drive team |
 | Piece weight | 100 g a pin, 88 g a cup | CAD volume × 1.05 g/cm³ | kitchen scale |
-| 5.5 W motor stall torque | 0.5 N·m | about half an 11 W motor | - |
+| 5.5 W motor stall torque | 0.5 N·m | VEX: "maximum torque is 0.5 Nm" | - |
+| Claw motor's push while turning | 0.23 N·m at 200 rpm | VEX's 5.5 W, 0.5 N·m and 200 rpm limits, with a straight line to 300 rpm (`LINE_55W` in `engine3d.cpp`) | the claw's current and speed, empty |
 | Motors' rotors, gearbox friction | small | `tools/build-robot.py` | - |
+
+## The claw (2026-12-22)
+
+Checked against Ken's video of the real claw (IMG_0953.mov): six frames, a camera fitted to 1 to 2 px, sizes from its 2 in
+wheels. `sh sim3d/tools/mechtest.sh intake` repeats the video and prints both.
+
+| | Real (video) | Before | Now |
+|---|---|---|---|
+| Wheels' axles apart, open | 6.0 to 6.4 in | 9.3 | 6.2 |
+| ... shut, nothing in it | 2.9 to 3.3 in | 2.3 | 2.3 (on purpose, below) |
+| Wheels spinning in, nothing in it | 400 rpm | 0 (stalled) | 405 |
+| Arms swing shut in | 0.1 s | 0.18 s | 0.13 s |
+| Motor current, nothing in it | not known | 989 mA: `claw.cpp` took it for a grip (over 900) | 680 mA |
+| Loose Cup+Pin at 45 in/s, up to 1.2 in off centre | - | taken 1 of 7, kept 0 | taken 7 of 7, kept 5 |
+| The same at 10 to 35 in/s, up to 1 in off | - | - | taken 14 of 15, kept 13 |
+
+What was wrong: the arms opened 80 degrees (a guess), and too much friction on a motor modelled too weak made the empty
+claw draw more than `CLAW_SPIKE_MA`, so the robot's code cut the power and the wheels stopped before the piece came. The
+robot's code wasn't changed.
+
+**The CAD's claw isn't the real one's size** ("V4 Roller Claw (draft from photos)"). In the video:
+- The arms look about 2.65 in from pivot to roller (2.5 to 2.8), not 3.90.
+- The middle wheel sits about 1.2 in higher and the lowest about 0.6 in higher (1.1 to 1.5, and 0.4 to 0.9).
+
+The heights matter: a pin is a double cone, widest at its middle, 3.25 in up. The real wheels sit above and below that and
+trap it. The CAD's middle wheel sits just above it, on the slope, and squeezes the pin down: here a held pin still slides
+about 1.3 in and tilts about 15 degrees as the lift starts. The video's heights alone fix that on the bench but drop the pin
+in the routes, because the arms are still too long. All of it together also moves the backstop and `CLAW_REACH`, so it waits
+for a ruler (`TODO.md`, section 3). Until then the arms shut to the CAD's pose, not to the real 3.0 in: with the CAD's long
+arms a stop there let 4 of 36 preloads go, and this one 0 of 36.
+
+In the replay one spoke of each claw wheel is painted orange (the real ones are plain). The wheels have 6 spokes alike and
+turn 40 degrees between two pictures at 1x, so plain ones look like they roll slowly backwards, as they do in the video. The
+panel shows their speed.
+
+The toggle's ratchet motor is the same kind of motor as the claw's, but keeps the weaker model. With the claw's, one sweep
+of the flaps turns the toggle two faces, to the other alliance's colour. Which is real isn't measured: watch a flip.
 
 ## What the runs showed (2026-12-22)
 
@@ -273,6 +316,9 @@ Fixed later on 2026-12-22 (the numbers in points 2 and 4 are from before):
   the field's coordinates stays in them now, and "off by" shows the whole error. (The 2D simulator still re-anchors.)
 - "took" counted pieces pushed ahead of the shut rollers.
 - The preload was red/red.
+- The claw ("The claw", above). In the 12 routes every preload is now held until the code opens the claw, but only 2 more
+  pieces are taken in all of them: the robot isn't where the code thinks it is (24 to 54 in off at its worst), and a
+  claw can't take a piece the robot doesn't reach. With `SIM3D_SIDE_MODEL=2d SIM3D_LIFT_IDLE=hold`: 3, where it was 0.
 
 ### Slowed autons
 

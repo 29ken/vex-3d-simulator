@@ -324,10 +324,10 @@
               <joint name="claw_shaft" type="hinge" pos="-0.76 3.544 4" axis="0 0 -1" damping="0.05" frictionloss="15.5" armature="0.5022"/>
               <inertial pos="-0.7545 3.546 3.9214" mass="0.01902" fullinertia="0.024948 0.024948 0.00224 -9.5141e-08 1.978e-05 2.8935e-05"/>
               <!-- The robot-left arm (CAD "Claw right arm": the CAD's names are mirrored): two 7-hole angles, two 30 deg
-                   gussets, bearing flats, standoffs. slip_l: its turn on the pivot shaft; friction 155 (CLAW_DRAG,
+                   gussets, bearing flats, standoffs. slip_l: its turn on the pivot shaft; friction 93 (CLAW_DRAG,
                    ESTIMATE). 0.11 kg, centre of mass (-1.23, 5.84, 3.71) -->
               <body name="arm_l">
-                <joint name="slip_l" type="hinge" pos="-0.76 3.544 4" axis="0 0 1" frictionloss="155"/>
+                <joint name="slip_l" type="hinge" pos="-0.76 3.544 4" axis="0 0 1" frictionloss="93"/>
                 <inertial pos="-1.2268 5.8408 3.715" mass="0.11041" fullinertia="0.32719 0.18805 0.15071 0.018432 0.0001733 0.00014311"/>
                 <geom name="arm_l_standoff1" class="frame" type="mesh" mesh="robot_arm_l_standoff1"/>
                 <geom name="arm_l_bearing1" class="frame" type="mesh" mesh="robot_arm_l_bearing1"/>
@@ -339,9 +339,9 @@
                 <geom name="arm_l_angle2" class="frame" type="mesh" mesh="robot_arm_l_angle2"/>
                 <!-- Its roller: shaft, two 2 in Flex Wheels 30A and a half-cut one, 12T sprocket, LS 12T, adapters
                      (CAD). + spins it inward (pulls a piece back toward the backstop). The engine moves the
-                     lower limit (its one-way ratchet). ESTIMATE: friction 31 kg in^2/s^2. 0.079 kg, centre of mass (-1.17, 7.42, 3.69) -->
+                     lower limit (its one-way ratchet). ESTIMATE: friction 15.5 kg in^2/s^2. 0.079 kg, centre of mass (-1.17, 7.42, 3.69) -->
                 <body name="roller_l">
-                  <joint name="roller_l" type="hinge" pos="-1.168 7.421 4" axis="0 0 -1" limited="true" range="-1e6 1e6" frictionloss="31" damping="0.002"/>
+                  <joint name="roller_l" type="hinge" pos="-1.168 7.421 4" axis="0 0 -1" limited="true" range="-1e6 1e6" frictionloss="15.5" damping="0.002"/>
                   <inertial pos="-1.1678 7.4207 3.6851" mass="0.07853" fullinertia="0.32356 0.32356 0.025966 1.4754e-07 -4.8968e-06 8.6491e-06"/>
                   <geom name="roller_l_low" class="roller" pos="-1.168 7.421 1.439" size="1.0 0.25"/>
                   <geom name="roller_l_mid" class="roller" pos="-1.168 7.421 3.758" size="1.0 0.25"/>
@@ -355,10 +355,10 @@
               <joint name="claw_shaft_r" type="hinge" pos="0.75 3.545 4" axis="0 0 1" damping="0.05"/>
               <inertial pos="0.75 3.545 4" mass="0.001" diaginertia="0.0011422 0.0011422 0.0022396"/>
               <!-- The robot-right arm (CAD "Claw left arm": the CAD's names are mirrored): two 7-hole angles, two 30 deg
-                   gussets, bearing flats, standoffs. slip_r: its turn on the pivot shaft; friction 155 (CLAW_DRAG,
+                   gussets, bearing flats, standoffs. slip_r: its turn on the pivot shaft; friction 93 (CLAW_DRAG,
                    ESTIMATE). 0.11 kg, centre of mass (1.23, 5.84, 3.71) -->
               <body name="arm_r">
-                <joint name="slip_r" type="hinge" pos="0.75 3.545 4" axis="0 0 -1" frictionloss="155"/>
+                <joint name="slip_r" type="hinge" pos="0.75 3.545 4" axis="0 0 -1" frictionloss="93"/>
                 <inertial pos="1.2268 5.8408 3.7149" mass="0.11041" fullinertia="0.32718 0.18804 0.15071 -0.018431 -0.00014911 0.00024157"/>
                 <geom name="arm_r_gusset1" class="frame" type="mesh" mesh="robot_arm_r_gusset1"/>
                 <geom name="arm_r_angle1" class="frame" type="mesh" mesh="robot_arm_r_angle1"/>
@@ -370,9 +370,9 @@
                 <geom name="arm_r_bearing2" class="frame" type="mesh" mesh="robot_arm_r_bearing2"/>
                 <!-- Its roller: shaft, two 2 in Flex Wheels 30A and a half-cut one, 12T sprocket, LS 12T, adapters
                      (CAD). + spins it inward (pulls a piece back toward the backstop). The engine moves the
-                     lower limit (its one-way ratchet). ESTIMATE: friction 31 kg in^2/s^2. 0.079 kg, centre of mass (1.17, 7.42, 3.69) -->
+                     lower limit (its one-way ratchet). ESTIMATE: friction 15.5 kg in^2/s^2. 0.079 kg, centre of mass (1.17, 7.42, 3.69) -->
                 <body name="roller_r">
-                  <joint name="roller_r" type="hinge" pos="1.168 7.421 4" axis="0 0 1" limited="true" range="-1e6 1e6" frictionloss="31" damping="0.002"/>
+                  <joint name="roller_r" type="hinge" pos="1.168 7.421 4" axis="0 0 1" limited="true" range="-1e6 1e6" frictionloss="15.5" damping="0.002"/>
                   <inertial pos="1.1678 7.4207 3.6851" mass="0.07853" fullinertia="0.32356 0.32356 0.025966 -1.477e-07 4.8456e-06 8.6267e-06"/>
                   <geom name="roller_r_low" class="roller" pos="1.168 7.421 1.439" size="1.0 0.25"/>
                   <geom name="roller_r_mid" class="roller" pos="1.168 7.421 3.758" size="1.0 0.25"/>
@@ -541,10 +541,11 @@
          (the upper limit, which the engine moves; it starts at 0) -->
     <fixed name="pawl" limited="true" range="-1e6 0" solreflimit="0.004 1" damping="0.005"><joint joint="axle" coef="1"/><joint joint="winch" coef="-1"/></fixed>
     <!-- Each claw arm's opening on the carriage: its turn on its shaft plus the shaft's turn. + = open, 0 = the
-         CAD's pose (shut, rollers 0.336 in apart: the closed stop, inferred). ESTIMATE: 0 to 80 deg (1.3963 rad),
-         friction 7.75 kg in^2/s^2 (must stay under 2 x the rollers' 31 plus CLAW_DRAG) and damping 0.1 -->
-    <fixed name="arm_l" limited="true" range="0 1.396263" solreflimit="0.004 1" frictionloss="7.75" damping="0.1"><joint joint="slip_l" coef="1"/><joint joint="claw_shaft" coef="-1"/></fixed>
-    <fixed name="arm_r" limited="true" range="0 1.396263" solreflimit="0.004 1" frictionloss="7.75" damping="0.1"><joint joint="slip_r" coef="1"/><joint joint="claw_shaft_r" coef="-1"/></fixed>
+         CAD's pose (rollers' axles 2.34 in apart). From 0 deg (ARM_SHUT_DEG) to 30.8 deg (axles 6.2 in
+         apart: measured in Ken's video of the real claw). ESTIMATE:
+         friction 7.75 kg in^2/s^2 (must stay under 2 x the rollers' 15.5 plus CLAW_DRAG) and damping 0.1 -->
+    <fixed name="arm_l" limited="true" range="0 0.537971" solreflimit="0.004 1" frictionloss="7.75" damping="0.1"><joint joint="slip_l" coef="1"/><joint joint="claw_shaft" coef="-1"/></fixed>
+    <fixed name="arm_r" limited="true" range="0 0.537971" solreflimit="0.004 1" frictionloss="7.75" damping="0.1"><joint joint="slip_r" coef="1"/><joint joint="claw_shaft_r" coef="-1"/></fixed>
   </tendon>
 
   <equality>

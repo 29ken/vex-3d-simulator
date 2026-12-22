@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds and runs sim3d/tools/mechtest.cpp: the 3D simulator's lift, ratchet, flaps and claw on their own, driven
-# with fixed voltages (no robot code). Usage: sh sim3d/tools/mechtest.sh [flip|lift|claw|all] [replay name]
+# with fixed voltages (no robot code). Usage: sh sim3d/tools/mechtest.sh [flip|lift|claw|intake|all] [replay name]
 set -e
 cd "$(dirname "$0")/../.."
 . sim/find-compiler.sh

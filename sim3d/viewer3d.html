@@ -443,6 +443,20 @@ const SIM = /*SIM3D_DATA*/null;
   }
   if (FIELD) drawField(FIELD).then(() => draw(), e => { console.error(e); showPlainField(); draw(); });
 
+  // One spoke of each claw wheel is painted (the real wheels are all one colour): the wheels have 6 spokes alike and turn
+  // about 40 degrees between two pictures at 1x, which would look like rolling slowly backwards, as it does on a video
+  const MARK = [1, 0.42, 0], MARK_HALF = Math.PI / 6;
+  function markSpoke(roller, P, C) {
+    const axis = new THREE.Vector3(...roller.axis).normalize(), at = new THREE.Vector3(...roller.at);
+    const u = new THREE.Vector3(Math.abs(axis.x) < 0.9 ? 1 : 0, Math.abs(axis.x) < 0.9 ? 0 : 1, 0).cross(axis).normalize();
+    const v = new THREE.Vector3().crossVectors(axis, u), p = new THREE.Vector3();
+    for (let i = 0; i < P.length; i += 3) {
+      p.set(P[i], P[i + 1], P[i + 2]).sub(at);
+      const a = p.dot(u), b = p.dot(v);
+      if (Math.hypot(a, b) > 0.4 && Math.abs(Math.atan2(b, a)) <= MARK_HALF) C.set(MARK, i);
+    }
+  }
+
   const srgbToLinear = new Float32Array(256).map((_, i) => { const c = i / 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); });
   async function drawRobot(M) {
     const buf = await unpack(M.data);
@@ -452,8 +466,10 @@ const SIM = /*SIM3D_DATA*/null;
       const c = new Uint8Array(buf, g.col, 3 * g.nv), I = new Uint32Array(buf, g.idx, g.ni);
       const P = unpackPoints(buf, g), C = new Float32Array(3 * g.nv);
       for (let i = 0; i < 3 * g.nv; i++) C[i] = srgbToLinear[c[i]];
-      const mesh = shadows(new THREE.Mesh(creasedGeometry(P, I, C), material), true);
       const follow = g.follow || { type: 'body', body: 'robot' };
+      const roller = follow.type === 'body' && (SIM.rollers || []).find(r => r.body === follow.body);
+      if (roller) markSpoke(roller, P, C);
+      const mesh = shadows(new THREE.Mesh(creasedGeometry(P, I, C), material), true);
       if (follow.type === 'spin') {
         const turn = new THREE.Group();
         turn.matrixAutoUpdate = false;
@@ -643,12 +659,17 @@ const SIM = /*SIM3D_DATA*/null;
       const v = (s[20] || [])[i] || 0;
       return '<span class="k">' + at[2].replace(/_/g, ' ') + '</span><span>' + (at[1] === 'in' ? fmt(v) + ' in' : fmt(v * 180 / Math.PI, 0) + '°') + '</span>';
     }).join('') : '';
+    // The claw's wheels: how fast each spins on its arm, + = pulling in
+    const rpms = (SIM.channels || []).map((name, i) => name.startsWith('rpm:') ? (s[20] || [])[i] || 0 : null).filter(v => v !== null);
+    const spin = v => Math.abs(v) < 5 ? 'stopped' : fmt(Math.abs(v), 0) + ' rpm ' + (v > 0 ? 'in' : 'out');
+    const wheels = !rpms.length ? '' : '<span class="k">Claw wheels</span><span>' +
+      (rpms.every(v => spin(v) === 'stopped') ? 'stopped' : rpms.map(spin).join(', ')) + '</span>';
     let rows =
       '<span class="k">Robot</span><span>' + fmt(s[1]) + ', ' + fmt(s[2]) + ' · ' + fmt(heading(s.slice(4, 8)), 1) + '°</span>' +
       (!knows ? '' : '<span class="k">RW thought</span><span>' + fmt(s[11]) + ', ' + fmt(s[12]) + ' · ' + fmt((s[13] % 360 + 360) % 360, 1) + '°</span>' +
       '<span class="k">Off by</span><span class="' + (err > 2 ? 'warn' : 'good') + '">' + fmt(err) + ' in</span>') +
       (any && !SIM.liftInPerDeg ? '' : '<span class="k">Lift</span><span>' + fmt(s[8]) + ' in up (' + fmt(s[8] / SIM.liftInPerDeg, 0) + ' motor deg)</span>') +
-      (any ? joints : '<span class="k">Claw</span><span>' + (s[9] > 0.02 ? Math.round(s[9] * 100) + '% open' : 'shut') + arms + '</span>') +
+      (any ? joints : '<span class="k">Claw</span><span>' + (s[9] > 0.02 ? Math.round(s[9] * 100) + '% open' : 'shut') + arms + '</span>') + wheels +
       '<span class="k">Holding</span><span>' + (held ? held[0] + ' (' + (held[1] === 'pin' ? held[2] + '-' + held[3] + ' pin' : 'cup') + ')' : 'nothing') + '</span>' +
       (flaps ? '<span class="k">Flaps</span><span>turned ' + fmt(turnAbout(flaps.q, 1, 0, 0), 0) + '° from the CAD pose</span>' : '');
     // The toggles: at the end, as the run reported them; before, the face pointing most up now
