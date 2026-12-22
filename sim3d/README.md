@@ -49,7 +49,7 @@ toggles, and how far RW's position was off. `sim3d/out/index.html` links each ro
 One route:
 
 ```
-sh sim3d/run-sim3d.sh "Red Left 4" --start -62.61,-6.78,90
+sh sim3d/run-sim3d.sh "Red Left 4" --start -62.61,-4.86,90
 ```
 
 The same `--start` positions and auton names as the 2D simulator (see the main README). `--time`, `--seed`,
@@ -252,7 +252,7 @@ Simulator problems found on 2026-12-22, not fixed yet:
   take is 6.0 to 6.3 in), so the summary's Took column can count pieces the claw never held.
 - The preload is a red/red pin; the game manual (v1.1, <SG5>) says red/yellow (blue/yellow for blue).
 
-To see one: `SIM3D_SIDE_MODEL=2d SIM3D_LIFT_IDLE=hold sh sim3d/run-sim3d.sh "Red Left 4" --start -62.61,-6.78,90`,
+To see one: `SIM3D_SIDE_MODEL=2d SIM3D_LIFT_IDLE=hold sh sim3d/run-sim3d.sh "Red Left 4" --start -62.61,-4.86,90`,
 then open `sim3d/out/Red-Left-4.html`.
 
 ## A new CAD

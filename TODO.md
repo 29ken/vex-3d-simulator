@@ -215,12 +215,18 @@ behind the robot, looking toward the claw.
 
 ## 5. The field (15 min)
 
-- [ ] **Start position:** back flat on the wall, with the side of the drivetrain
-      in line with the end of the toggle's triangular bar. Nothing on the robot
-      catches the toggle's mount, the flaps don't touch the toggle (<SG1>), and
-      one flip from there turns it. If you set up by another mark, put the robot
-      centre's distance from the toggle's middle in `START_ALONG_WALL` in
-      `src/auton/auton.hpp` (6.78).
+- [ ] **Start position (changed 2026-12-22):** back flat on the wall, with the
+      side of the drivetrain in line with the inner edge of the mount under the
+      toggle's bar. Before, it was the end of the bar, 1.92 in further out: there
+      the outer flap has the mount's shelf under it, and in the 3D simulator it
+      jammed. Nothing on the robot catches the toggle's mount, the flaps don't
+      touch the toggle (<SG1>), and one flip from there turns it. If you set up by
+      another mark, put the robot centre's distance from the toggle's middle in
+      `START_ALONG_WALL` in `src/auton/auton.hpp` (4.86).
+- [ ] **Which way the flaps sweep:** watch one flip. Do the flap tips behind the
+      robot move down or up? The simulator assumes down, which brings our colour
+      up in one flip. Up brings the other alliance's colour up first, so it would
+      need two (`TOGGLE_FLIPS_RED` and `TOGGLE_FLIPS_BLUE` in `src/auton/moves.cpp`).
 - [ ] **Pieces:** check these against the real field. They come from the official
       field CAD, in inches from the field's centre (walls at 70.25), in
       `src/auton/auton.hpp`: `YELLOW_BY_CORNER`, `YELLOW_BY_MIDFIELD`, and
