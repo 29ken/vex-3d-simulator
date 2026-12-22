@@ -265,6 +265,7 @@ struct Piece {
   double radius = 1.0;                   // its widest, from its axis (from its shapes)
   std::vector<double> last_rec;          // pose when last recorded
   double touch_ms = -1;                  // since when it has touched both of the claw's arms (-1: it isn't)
+  double bite_ms = -1;                   // since when both rollers have had hold of it at the claw's mouth (-1: they haven't)
 };
 std::vector<Piece> pieces;
 int preload_index = -1;
@@ -302,6 +303,34 @@ struct Claw {
 } claw;
 int32_t claw_port = -1, ratchet_port = -1;
 std::vector<int32_t> lift_ports;
+
+// The claw's grip (V4's ratchet roller claw). The rollers' rubber is modelled as thin hard slices on springs, and
+// by their contacts alone a piece keyed onto a slice, stalled the rollers at the mouth, or sagged out of them, a
+// different way with every 0.2 in of approach: the real flex wheels fold round a piece and their one-way locks
+// keep it. So what the rollers do to a piece they have hold of is put in here directly:
+//  - Bitten: both rollers touch a piece at the claw's mouth while the claw motor pulls in. It is drawn back to its
+//    seat against the backstop no faster than the rollers' rims run (in proportion to the motor's volts), and no
+//    harder than GRIP_DRAW_N.
+//  - Seated, it is held where it sits on the carriage (and what stands in it with it), whatever the motor does:
+//    the rollers can't turn back. Pulled harder than GRIP_HOLD_N it slips, and stays where it slipped to.
+//  - The claw motor run backward opens the arms, and the piece is let go and drops.
+// ESTIMATES, all of them: SIM3D_CLAW_DRAW_N, SIM3D_CLAW_HOLD_N; SIM3D_CLAW_HOLD=contact turns this off (contacts only).
+struct Grip {
+  int piece = -1;                        // the piece the rollers have hold of
+  bool seated = false;                   // at its seat and held (else still being drawn in)
+  double since_ms = 0, still_ms = -1, apart_ms = -1, open_ms = -1;
+  std::vector<int> riders;               // pieces standing in or on it
+  double rel[3] = {0, 0, 0};             // seated: where it sits, in the carriage's frame
+  mjtNum quat[4] = {1, 0, 0, 0};         // seated: its turn in the carriage's frame
+  std::vector<std::array<double, 3>> rider_rel;
+  std::vector<std::array<mjtNum, 4>> rider_quat;
+} grip;
+bool grip_model = true;
+double GRIP_DRAW_N = 12, GRIP_HOLD_N = 10;
+const double GRIP_RIM_IPS = 40;          // the rollers' rims at 12 V: 400 rpm x 2 in (200 rpm motor, 24T -> 12T)
+const double GRIP_BITE_AHEAD = 2.6;      // a piece's middle this far ahead of the rollers' axles can still touch both
+const double GRIP_BITE_SIDE = 1.6;       // ...and no further than this from the claw's middle
+const double N_FORCE = 39.3701;          // 1 N in the model's units (kg in/s^2)
 
 // Events for the report
 std::vector<std::string> events;
@@ -373,16 +402,22 @@ int goalUnder(double x, double y, double reach) {
   }
   return best;
 }
-// The top of whatever is on a goal: its own top, or the highest piece standing on it (not counting `skip`)
+// The top of whatever is on a goal: its own top, or the top of the stack standing on it (not counting `skip`).
+// The whole stack counts, piece on piece: a Cup+Pin on a goal is a cup with its pin standing 3.3 in out of its
+// top, and the next piece has to come down over that pin. (Counting only what stood on the goal itself gave
+// 9.96 in for a stack 13.3 in tall.)
 double goalStackTop(int k, const std::vector<int>& skip) {
   double top = goals[k].top;
-  for (size_t i = 0; i < pieces.size(); i++) {
-    if (std::find(skip.begin(), skip.end(), (int)i) != skip.end()) continue;
-    const Piece& p = pieces[i];
-    if (std::hypot(d->xpos[3 * p.body] - goals[k].x, d->xpos[3 * p.body + 1] - goals[k].y) > 1.5) continue;
-    double bottom, ptop;
-    pieceEnds(p, bottom, ptop);
-    if (bottom < goals[k].top + 0.5 && ptop > goals[k].top - 4 && ptop > top) top = ptop;
+  for (bool grew = true; grew;) {
+    grew = false;
+    for (size_t i = 0; i < pieces.size(); i++) {
+      if (std::find(skip.begin(), skip.end(), (int)i) != skip.end()) continue;
+      const Piece& p = pieces[i];
+      if (std::hypot(d->xpos[3 * p.body] - goals[k].x, d->xpos[3 * p.body + 1] - goals[k].y) > 1.5) continue;
+      double bottom, ptop;
+      pieceEnds(p, bottom, ptop);
+      if (bottom < top + 0.5 && ptop > top + 0.01) { top = ptop; grew = true; }
+    }
   }
   return top;
 }
@@ -695,6 +730,383 @@ void tookPiece(int i) {
   events.push_back(note);
 }
 
+// ---- The claw's grip (struct Grip, above) ----
+// The rollers and arms against a piece they have hold of: no contacts between the two while the grip has it (the
+// grip stands in for them). Done with the shapes' collision bits: gripSetup() gives the arms' shapes a bit of
+// their own (8, and 128 for what they are touched by), and a gripped piece's shapes drop those two.
+// (MuJoCo keeps each body's bits, all its shapes' together, for its first pass over pairs of bodies)
+void gripBodyBits(int b) {
+  m->body_contype[b] = m->body_conaffinity[b] = 0;
+  for (int g = m->body_geomadr[b]; g >= 0 && g < m->body_geomadr[b] + m->body_geomnum[b]; g++) {
+    m->body_contype[b] |= m->geom_contype[g];
+    m->body_conaffinity[b] |= m->geom_conaffinity[g];
+  }
+}
+void gripSetup() {
+  if (any_robot || !grip_model) return;
+  for (int g = 0; g < m->ngeom; g++) {
+    int b = m->geom_bodyid[g];
+    bool arm = arm_side_of_body(b) >= 0;
+    bool piece = false;
+    for (const Piece& p : pieces) piece = piece || p.body == b;
+    if (arm) {
+      if (m->geom_contype[g] == 0 && m->geom_conaffinity[g] == 0) continue;  // a shape that is only drawn
+      m->geom_contype[g] = 8;
+      m->geom_conaffinity[g] = (m->geom_conaffinity[g] & ~4) | 128;
+    } else {
+      if (m->geom_conaffinity[g] & 2) m->geom_conaffinity[g] |= 8;
+      if (piece && (m->geom_contype[g] & 4)) m->geom_contype[g] |= 128;
+    }
+  }
+  for (int b = 0; b < m->nbody; b++) gripBodyBits(b);
+}
+void gripTouches(int piece, bool touches) {
+  int b = pieces[piece].body;
+  for (int g = m->body_geomadr[b]; g < m->body_geomadr[b] + m->body_geomnum[b]; g++) {
+    if (!(m->geom_contype[g] & 4)) continue;
+    if (touches) { m->geom_contype[g] |= 128; m->geom_conaffinity[g] |= 8; }
+    else { m->geom_contype[g] &= ~128; m->geom_conaffinity[g] &= ~8; }
+  }
+  gripBodyBits(b);
+}
+
+bool grip_trace = false;
+std::vector<int> grip_dropped;  // let go of, the arms not yet clear of them: no contacts with the arms (gripClear())
+void gripLetGo(const char* why = "") {
+  if (grip_trace && grip.piece >= 0) std::fprintf(stderr, "GRIP %.2f let go of %s (%s, %s)\n", now_ms / 1000, pieces[grip.piece].name.c_str(), grip.seated ? "seated" : "drawing", why);
+  if (grip.piece >= 0) {
+    for (int j : {j_roller_l, j_roller_r}) m->jnt_range[2 * j + 1] = 1e6;
+    for (int j : {j_slip_l, j_slip_r, j_claw_shaft, j_claw_shaft_r}) d->qfrc_applied[m->jnt_dofadr[j]] = 0;
+    for (int i = 0; i < 6; i++) d->xfrc_applied[6 * pieces[grip.piece].body + i] = 0;
+    for (int r : grip.riders) for (int i = 0; i < 6; i++) d->xfrc_applied[6 * pieces[r].body + i] = 0;
+    // The arms and rollers still overlap what they held (the grip squeezes the wheels into it): their contacts with
+    // it stay off until they are clear of it (gripClear()), or they would wedge in it and the claw couldn't open
+    grip_dropped.push_back(grip.piece);
+    for (int r : grip.riders) grip_dropped.push_back(r);
+  }
+  grip = Grip();
+}
+
+// Every 10 ms: a piece the claw let go of touches the arms and rollers again once they are clear of it: both
+// rollers' rims off it, or all of it below the rollers
+void gripClear() {
+  for (size_t k = 0; k < grip_dropped.size();) {
+    const Piece& p = pieces[grip_dropped[k]];
+    double at[3], bottom, top, nearest = 1e9;
+    toRobot(d->xpos + 3 * p.body, at);
+    pieceEnds(p, bottom, top);
+    for (int j : {j_roller_l, j_roller_r}) {
+      double axle[3];
+      toRobot(d->xanchor + 3 * j, axle);
+      nearest = std::min(nearest, std::hypot(axle[0] - at[0], axle[1] - at[1]));
+    }
+    bool clear = nearest > p.radius + 1.0 + 0.05 || top < liftHeight() + 1.0 || at[1] < CLAW_BACKSTOP_Y - 1;
+    if (clear) {
+      gripTouches(grip_dropped[k], true);
+      grip_dropped.erase(grip_dropped.begin() + k);
+    } else {
+      k++;
+    }
+  }
+}
+
+// A world point's velocity as part of `body` (its own turning included)
+void pointVelocity(int body, const mjtNum p[3], double out[3]) {
+  mjtNum vel[6];
+  mj_objectVelocity(m, d, mjOBJ_XBODY, body, vel, 0);  // world axes: turning, then the body origin's speed (mjOBJ_BODY would give its centre of mass's)
+  const mjtNum* o = d->xpos + 3 * body;
+  double r[3] = {p[0] - o[0], p[1] - o[1], p[2] - o[2]};
+  out[0] = vel[3] + vel[1] * r[2] - vel[2] * r[1];
+  out[1] = vel[4] + vel[2] * r[0] - vel[0] * r[2];
+  out[2] = vel[5] + vel[0] * r[1] - vel[1] * r[0];
+}
+
+// Where a piece is in the carriage's frame (the claw rides on the carriage), and back
+void toCarriage(const mjtNum p[3], double out[3]) {
+  const mjtNum* R = d->xmat + 9 * carriage_body;
+  const mjtNum* c = d->xpos + 3 * carriage_body;
+  double diff[3] = {p[0] - c[0], p[1] - c[1], p[2] - c[2]};
+  for (int i = 0; i < 3; i++) out[i] = R[i] * diff[0] + R[3 + i] * diff[1] + R[6 + i] * diff[2];
+}
+void fromCarriage(const double rel[3], double out[3]) {
+  const mjtNum* R = d->xmat + 9 * carriage_body;
+  const mjtNum* c = d->xpos + 3 * carriage_body;
+  for (int i = 0; i < 3; i++) out[i] = c[i] + R[3 * i] * rel[0] + R[3 * i + 1] * rel[1] + R[3 * i + 2] * rel[2];
+}
+
+// A force on a piece (at its centre of mass) and the same force back on the carriage, there
+void gripPush(int body, const double f[3], const double torque[3]) {
+  mjtNum* x = d->xfrc_applied + 6 * body;
+  mjtNum* c = d->xfrc_applied + 6 * carriage_body;
+  const mjtNum* at = d->xipos + 3 * body;
+  const mjtNum* cc = d->xipos + 3 * carriage_body;
+  double r[3] = {at[0] - cc[0], at[1] - cc[1], at[2] - cc[2]};
+  for (int i = 0; i < 3; i++) { x[i] = f[i]; x[3 + i] = torque[i]; c[i] -= f[i]; c[3 + i] -= torque[i]; }
+  c[3] -= r[1] * f[2] - r[2] * f[1];
+  c[4] -= r[2] * f[0] - r[0] * f[2];
+  c[5] -= r[0] * f[1] - r[1] * f[0];
+}
+
+// Holds one body at `rel` and `quat` in the carriage's frame: a stiff, damped spring up to GRIP_HOLD_N. Past that
+// it slips: `rel` follows it.
+void gripHold(int body, double rel[3], const mjtNum quat[4]) {
+  const double mass = m->body_mass[body], k = 3000, c = 2 * std::sqrt(k * mass), cap = GRIP_HOLD_N * N_FORCE;
+  double want[3], now_rel[3], vp[3], vc[3], f[3], torque[3];
+  fromCarriage(rel, want);
+  const mjtNum* at = d->xpos + 3 * body;
+  toCarriage(at, now_rel);
+  double e[3] = {want[0] - at[0], want[1] - at[1], want[2] - at[2]}, stretch = std::sqrt(e[0] * e[0] + e[1] * e[1] + e[2] * e[2]);
+  if (k * stretch > cap) {
+    double keep = cap / (k * stretch);
+    for (int i = 0; i < 3; i++) { rel[i] = now_rel[i] + (rel[i] - now_rel[i]) * keep; e[i] *= keep; }
+  }
+  pointVelocity(body, at, vp);
+  pointVelocity(carriage_body, at, vc);
+  for (int i = 0; i < 3; i++) f[i] = k * e[i] - c * (vp[i] - vc[i]);
+  // Its turn: toward the turn it was gripped at, as the carriage turns
+  mjtNum target[4], inv[4], err[4], vel[6], cvel[6];
+  mju_mulQuat(target, d->xquat + 4 * carriage_body, quat);
+  mju_negQuat(inv, d->xquat + 4 * body);
+  mju_mulQuat(err, target, inv);                       // the turn still to make, world axes
+  if (err[0] < 0) for (int i = 0; i < 4; i++) err[i] = -err[i];
+  double sn = std::sqrt(err[1] * err[1] + err[2] * err[2] + err[3] * err[3]), angle = 2 * std::atan2(sn, err[0]);
+  mj_objectVelocity(m, d, mjOBJ_BODY, body, vel, 0);
+  mj_objectVelocity(m, d, mjOBJ_BODY, carriage_body, cvel, 0);
+  const double inertia = std::max({m->body_inertia[3 * body], m->body_inertia[3 * body + 1], m->body_inertia[3 * body + 2]});
+  const double kt = 600, ct = 2 * std::sqrt(kt * inertia), tcap = 0.2 * N_FORCE * N_FORCE;
+  for (int i = 0; i < 3; i++) {
+    double spring = sn > 1e-9 ? kt * angle * err[1 + i] / sn : 0;
+    torque[i] = clampTo(spring, -tcap, tcap) - ct * (vel[i] - cvel[i]);
+  }
+  gripPush(body, f, torque);
+}
+
+// The opening (radians) at which one arm's roller just touches a piece at (x, y) in the robot's frame: its axle
+// swung about the arm's pivot until it is a roller and the piece's waist away from the piece's axis
+double armFit(int side, const Piece& p, const double at[3]) {
+  int ja = side ? j_slip_r : j_slip_l, jr = side ? j_roller_r : j_roller_l;
+  double pivot[3], axle[3], now_open = armOpen(side);
+  toRobot(d->xanchor + 3 * ja, pivot);
+  toRobot(d->xanchor + 3 * jr, axle);
+  double vx = axle[0] - pivot[0], vy = axle[1] - pivot[1];
+  double way = side ? 1 : -1;                // opening swings the robot-right arm's roller to +x: clockwise from above
+  double want = 1.0 + 0.82 * p.radius - 0.06;  // roller radius + the piece where the wheels meet it, a little squashed
+  auto gap = [&](double open) {
+    double a = -way * (open - now_open), c = std::cos(a), sn = std::sin(a);  // + a = anticlockwise
+    double x = pivot[0] + vx * c - vy * sn, y = pivot[1] + vx * sn + vy * c;
+    return std::hypot(x - at[0], y - at[1]) - want;
+  };
+  double lo = claw_shut, hi = claw_wide;
+  if (gap(lo) >= 0) return lo;
+  if (gap(hi) <= 0) return hi;
+  for (int i = 0; i < 24; i++) {
+    double mid = (lo + hi) / 2;
+    if (gap(mid) < 0) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+// Swings the arms to fit round the piece the rollers have (a torque between each arm and the carriage: the arm's
+// tendon). Drawing in, the pivot shafts go on turning under them and the rollers spin; with the piece at its seat
+// the rollers are stopped against it (gripSeat() locks them), so the motor stalls, as it does on the real claw.
+void gripArms(const Piece& p) {
+  double at[3];
+  toRobot(d->xpos + 3 * p.body, at);
+  const double k = 20000, c = 280;
+  for (int side = 0; side < 2; side++) {
+    int ja = side ? j_slip_r : j_slip_l, js = side ? j_claw_shaft_r : j_claw_shaft;
+    double torque = k * (armFit(side, p, at) - armOpen(side)) - c * (qvel(ja) - qvel(js));
+    d->qfrc_applied[m->jnt_dofadr[ja]] = torque;
+    d->qfrc_applied[m->jnt_dofadr[js]] = -torque;
+  }
+}
+
+// Every physics step: the rollers' pull on the piece they have hold of
+void stepGrip() {
+  if (any_robot || !grip_model || claw_port < 0 || carriage_body < 0) return;
+  for (int i = 0; i < 6; i++) d->xfrc_applied[6 * carriage_body + i] = 0;
+  for (int j : {j_slip_l, j_slip_r, j_claw_shaft, j_claw_shaft_r}) d->qfrc_applied[m->jnt_dofadr[j]] = 0;
+  if (grip.piece < 0) return;
+  const MotorState& cm = motors()[claw_port];
+  double volts = cm.mode == 1 ? cm.command : 0;
+  // Run backward, the arms swing open and it drops
+  if (volts < 0) {
+    if (grip.open_ms < 0) grip.open_ms = now_ms;
+    if (now_ms - grip.open_ms >= 40) { gripLetGo("claw opened"); return; }
+  } else {
+    grip.open_ms = -1;
+  }
+  Piece& p = pieces[grip.piece];
+  const mjtNum* at = d->xpos + 3 * p.body;
+  double r[3];
+  toRobot(at, r);
+  double seat_y = CLAW_BACKSTOP_Y + p.radius, ex = -r[0], ey = seat_y - r[1];
+  gripArms(p);
+  if (grip.seated) {
+    double want[3];
+    fromCarriage(grip.rel, want);
+    if (std::hypot(want[0] - at[0], want[1] - at[1]) > 3 || std::fabs(want[2] - at[2]) > 4) { gripLetGo("torn out"); return; }  // torn out
+    gripHold(p.body, grip.rel, grip.quat);
+    if (grip_trace && std::fmod(now_ms, 50.0) < 0.5) {
+      std::string touching;
+      for (int i = 0; i < d->ncon; i++) {
+        int b0 = m->geom_bodyid[d->contact[i].geom[0]], b1 = m->geom_bodyid[d->contact[i].geom[1]];
+        if (b0 != p.body && b1 != p.body) continue;
+        const char* n = mj_id2name(m, mjOBJ_BODY, b0 == p.body ? b1 : b0);
+        std::string name = n ? n : "?";
+        if (touching.find(name) == std::string::npos) touching += " " + name;
+      }
+      std::fprintf(stderr, "GRIP %.2f holding %s: %.2f right %.2f ahead, %.2f above the lift, touching%s\n", now_ms / 1000, p.name.c_str(), r[0], r[1], at[2] - liftHeight(), touching.c_str());
+    }
+    for (size_t k = 0; k < grip.riders.size(); k++) gripHold(pieces[grip.riders[k]].body, grip.rider_rel[k].data(), grip.rider_quat[k].data());
+    return;
+  }
+  // Being drawn in: along the way to its seat no faster than the rims run, and centred between the rollers
+  double pull = clampTo(volts / 12.0, 0, 1);
+  double vp[3], vr[3];
+  pointVelocity(p.body, at, vp);
+  pointVelocity(robot_body, at, vr);
+  const mjtNum* R = d->xmat + 9 * robot_body;
+  double vx = (vp[0] - vr[0]) * R[0] + (vp[1] - vr[1]) * R[3], vy = (vp[0] - vr[0]) * R[1] + (vp[1] - vr[1]) * R[4];  // robot frame
+  double mass = m->body_mass[p.body];
+  for (int k : grip.riders) mass += m->body_mass[pieces[k].body];
+  double cap = GRIP_DRAW_N * N_FORCE * pull;
+  double want_vy = std::copysign(std::min(GRIP_RIM_IPS * pull, 25 * std::fabs(ey)), ey);
+  // Its seat is behind it (ey < 0): pulled backward, never pushed forward. Pushed in past its seat: eased back out.
+  double fy = ey < 0 ? clampTo(mass * (want_vy - vy) / 0.01, -cap, 0) : clampTo(mass * (want_vy - vy) / 0.01, 0, cap * 0.5);
+  double kx = 600, fx = clampTo(kx * ex - 2 * std::sqrt(kx * mass) * vx, -cap * 0.5, cap * 0.5);
+  double share = m->body_mass[p.body] / mass, f[3], none[3] = {0, 0, 0};
+  f[0] = (fx * R[0] + fy * R[1]) * share;
+  f[1] = (fx * R[3] + fy * R[4]) * share;
+  f[2] = 0;
+  // The wheels have it at two heights, so it stays standing as it comes (pulled at its middle alone, with its
+  // foot dragging on the tiles, it tipped 20 degrees and jammed under the carriage)
+  auto upright = [&](int body, double torque[3]) {
+    double a[3];
+    mjtNum vel[6];
+    bodyAxis(body, a);
+    mj_objectVelocity(m, d, mjOBJ_BODY, body, vel, 0);
+    double up = a[2] >= 0 ? 1 : -1;
+    const double inertia = std::max({m->body_inertia[3 * body], m->body_inertia[3 * body + 1], m->body_inertia[3 * body + 2]});
+    const double kt = 600, ct = 2 * std::sqrt(kt * inertia);
+    double turn[3] = {a[1] * up, -a[0] * up, 0};  // axis x up: the turn that stands it up
+    for (int i = 0; i < 3; i++) torque[i] = kt * turn[i] - ct * vel[i];
+  };
+  upright(p.body, none);
+  if (grip_trace && std::fmod(now_ms, 50.0) < 0.5)
+    std::fprintf(stderr, "GRIP %.2f drawing %s: %.2f right %.2f ahead, v %.1f, pull %.2f fy %.0f of %.0f, arms %.1f %.1f deg (fit %.1f %.1f), tilt %.0f\n", now_ms / 1000,
+                 p.name.c_str(), r[0], r[1], vy, pull, fy, cap, armOpen(0) * 180 / PI, armOpen(1) * 180 / PI, armFit(0, p, r) * 180 / PI, armFit(1, p, r) * 180 / PI, pieceTilt(p));
+  gripPush(p.body, f, none);
+  for (int k : grip.riders) {
+    double fr[3] = {f[0] / share * m->body_mass[pieces[k].body] / mass, f[1] / share * m->body_mass[pieces[k].body] / mass, 0}, tr[3];
+    upright(pieces[k].body, tr);
+    gripPush(pieces[k].body, fr, tr);
+  }
+  // Seated: at its seat, or stopped short of it by the backstop
+  bool there = std::fabs(ex) < 0.3 && std::fabs(ey) < 0.25;
+  bool stopped = std::fabs(ey) < 0.8 && std::fabs(ex) < 0.6 && std::hypot(vx, vy) < 6;
+  if (stopped) { if (grip.still_ms < 0) grip.still_ms = now_ms; } else grip.still_ms = -1;
+  if (there || (grip.still_ms >= 0 && now_ms - grip.still_ms >= 20)) {
+    grip.seated = true;
+    for (int j : {j_roller_l, j_roller_r}) m->jnt_range[2 * j + 1] = qpos(j) + ROLLER_BACKLASH;  // stopped against the piece
+    if (grip_trace) std::fprintf(stderr, "GRIP %.2f seated %s at %.2f right, %.2f ahead (seat %.2f)\n", now_ms / 1000, p.name.c_str(), r[0], r[1], seat_y);
+    mjtNum inv[4];
+    mju_negQuat(inv, d->xquat + 4 * carriage_body);
+    // Held hard against the backstop, centred between the rollers: its seat, at the height it came in at (it can
+    // stop a few tenths of an inch short while it is still dragging on the tiles)
+    double seat_r[3] = {0, seat_y, r[2]}, seat_w[3];
+    const mjtNum* RR = d->xmat + 9 * robot_body;
+    for (int i = 0; i < 3; i++) seat_w[i] = d->xpos[3 * robot_body + i] + RR[3 * i] * seat_r[0] + RR[3 * i + 1] * seat_r[1] + RR[3 * i + 2] * seat_r[2];
+    double slide[3] = {seat_w[0] - at[0], seat_w[1] - at[1], seat_w[2] - at[2]};
+    mjtNum seat_at[3] = {seat_w[0], seat_w[1], seat_w[2]};
+    toCarriage(seat_at, grip.rel);
+    mju_mulQuat(grip.quat, inv, d->xquat + 4 * p.body);
+    grip.rider_rel.clear();
+    grip.rider_quat.clear();
+    for (int k : grip.riders) {
+      std::array<double, 3> rel;
+      std::array<mjtNum, 4> q;
+      mjtNum rider_at[3] = {d->xpos[3 * pieces[k].body] + slide[0], d->xpos[3 * pieces[k].body + 1] + slide[1], d->xpos[3 * pieces[k].body + 2] + slide[2]};
+      toCarriage(rider_at, rel.data());
+      mju_mulQuat(q.data(), inv, d->xquat + 4 * pieces[k].body);
+      grip.rider_rel.push_back(rel);
+      grip.rider_quat.push_back(q);
+    }
+  }
+}
+
+// Every 10 ms (from checkClaw()): whether the rollers have bitten a piece, or lost the one they were drawing in.
+// sides_touched: bit 1 the left arm, bit 2 the right, by piece. `mouth`: the rollers' axles, in ahead of the robot's centre.
+void checkGrip(const std::vector<int>& sides_touched, double mouth) {
+  if (any_robot || !grip_model || claw_port < 0) return;
+  const MotorState& cm = motors()[claw_port];
+  bool pulling = cm.mode == 1 && cm.command > 0;
+  gripClear();
+  if (grip.piece >= 0) {
+    if (grip.seated) return;
+    // Drawing in: given up when the motor stops pulling, the piece is out of the mouth (knocked away, or the robot
+    // has backed off it), or it hasn't got to its seat in a second (jammed against something)
+    double r[3];
+    toRobot(d->xpos + 3 * pieces[grip.piece].body, r);
+    bool out = std::fabs(r[0]) > GRIP_BITE_SIDE + 0.8 || r[1] > mouth + GRIP_BITE_AHEAD + 0.8;
+    if (!pulling) gripLetGo("motor stopped pulling");
+    else if (out) gripLetGo("out of the mouth");
+    else if (now_ms - grip.since_ms > 1000) gripLetGo("jammed");
+    return;
+  }
+  int best = -1;
+  double best_bottom = 1e9;
+  for (size_t i = 0; i < pieces.size(); i++) {
+    Piece& p = pieces[i];
+    double r[3];
+    toRobot(d->xpos + 3 * p.body, r);
+    // (one just let go of, still between the rollers as they close again, is bitten again)
+    // One spinning roller on it is enough to start it in: it rolls the piece along its rim to the other
+    bool between = sides_touched[i] != 0 || std::find(grip_dropped.begin(), grip_dropped.end(), (int)i) != grip_dropped.end();
+    bool bitten = pulling && between && std::fabs(r[0]) <= GRIP_BITE_SIDE && r[1] <= mouth + GRIP_BITE_AHEAD && r[1] >= CLAW_BACKSTOP_Y;
+    if (!bitten) { p.bite_ms = -1; continue; }
+    if (p.bite_ms < 0) p.bite_ms = now_ms;  // (bitten at the first touch: spinning rubber has a piece the moment it meets it. Waiting 30 ms, a robot rolling through a loose piece at 45 in/s knocked it away first)
+    double bottom, top;
+    pieceEnds(p, bottom, top);
+    if (bottom < best_bottom) { best_bottom = bottom; best = (int)i; }
+  }
+  if (best < 0) return;
+  // The rollers' top wheels can catch a pin standing in a cup before the low ones catch the cup: it is the stack
+  // they have, so its bottom piece (the one it stands in, at the claw's height) is the one drawn in
+  for (bool found = true; found;) {
+    found = false;
+    double bottom, top;
+    pieceEnds(pieces[best], bottom, top);
+    for (size_t k = 0; k < pieces.size() && !found; k++) {
+      if ((int)k == best) continue;
+      const Piece& q = pieces[k];
+      double qb, qt;
+      pieceEnds(q, qb, qt);
+      bool under = std::hypot(d->xpos[3 * q.body] - d->xpos[3 * pieces[best].body], d->xpos[3 * q.body + 1] - d->xpos[3 * pieces[best].body + 1]) < 0.8 &&
+                   qb < bottom - 0.5 && qt > bottom - 0.5;
+      if (under && qb > best_bottom - 4.5) { best = (int)k; found = true; }
+    }
+  }
+  pieceEnds(pieces[best], best_bottom, mouth);  // (mouth: unused from here on)
+  grip = Grip();
+  grip.piece = best;
+  grip.since_ms = now_ms;
+  if (grip_trace) { double r[3]; toRobot(d->xpos + 3 * pieces[best].body, r); std::fprintf(stderr, "GRIP %.2f bitten %s at %.2f right, %.2f ahead\n", now_ms / 1000, pieces[best].name.c_str(), r[0], r[1]); }
+  const Piece& p = pieces[best];
+  for (size_t k = 0; k < pieces.size(); k++) {  // what stands in or on it comes with it (as tookPiece())
+    if ((int)k == best) continue;
+    const Piece& q = pieces[k];
+    double bottom, top;
+    pieceEnds(q, bottom, top);
+    if (std::hypot(d->xpos[3 * q.body] - d->xpos[3 * p.body], d->xpos[3 * q.body + 1] - d->xpos[3 * p.body + 1]) < 0.8 && bottom > best_bottom + 0.5)
+      grip.riders.push_back((int)k);
+  }
+  gripTouches(best, false);
+  for (int k : grip.riders) gripTouches(k, false);
+  for (int k : std::vector<int>(grip.riders.begin(), grip.riders.end())) grip_dropped.erase(std::remove(grip_dropped.begin(), grip_dropped.end(), k), grip_dropped.end());
+  grip_dropped.erase(std::remove(grip_dropped.begin(), grip_dropped.end(), best), grip_dropped.end());
+}
+
 // Every 10 ms: a piece touching both arms (or their rollers) for GRIP_TOUCH_MS is held; the held piece touching
 // neither for LET_GO_MS has been let go
 void checkClaw() {
@@ -729,8 +1141,12 @@ void checkClaw() {
     if (!both) p.touch_ms = -1;
     else if (p.touch_ms < 0) p.touch_ms = now_ms;
   }
+  checkGrip(sides_touched, mouth);
+  // A piece the rollers are still drawing in isn't held yet; one they hold at its seat is, whatever touches it
+  if (grip.piece >= 0 && !grip.seated) pieces[grip.piece].touch_ms = -1;
+  if (grip.piece >= 0 && grip.seated && claw.held != grip.piece) tookPiece(grip.piece);  // (in place of a rider noted first)
   if (claw.held >= 0) {
-    if (sides_touched[claw.held]) claw.lost_ms = -1;
+    if (sides_touched[claw.held] || (grip.seated && grip.piece == claw.held)) claw.lost_ms = -1;
     else if (claw.lost_ms < 0) {
       claw.lost_ms = now_ms;
       const Piece& p = pieces[claw.held];
@@ -878,6 +1294,7 @@ void physicsStep() {
   if (any_robot) stepDriveAny(dt); else stepDrive(dt);
   stepSide();
   stepMechanisms();
+  stepGrip();
   // Motors with nothing simulated behind them: speed follows the command
   for (auto& entry : motors()) {
     if (entry.first == claw_port || entry.first == ratchet_port || std::find(lift_ports.begin(), lift_ports.end(), entry.first) != lift_ports.end()) continue;
@@ -1577,6 +1994,11 @@ void setup(const RobotSetup& robot_setup, const WorldSetup& world_setup, const B
   STALL_11W_100RPM = setting("SIM3D_STALL_11W", 2.1) * NM;
   STALL_55W_200RPM = setting("SIM3D_STALL_55W", 0.5) * NM;
   STALL_MA_55W = setting("SIM3D_STALL_MA_55W", STALL_MA_55W);
+  GRIP_DRAW_N = setting("SIM3D_CLAW_DRAW_N", GRIP_DRAW_N);
+  GRIP_HOLD_N = setting("SIM3D_CLAW_HOLD_N", GRIP_HOLD_N);
+  const char* grip_how = std::getenv("SIM3D_CLAW_HOLD");
+  grip_model = !(grip_how && std::strcmp(grip_how, "contact") == 0);
+  grip_trace = std::getenv("SIM3D_CLAW_TRACE") != nullptr;
   const char* lift_idle = std::getenv("SIM3D_LIFT_IDLE");
   lift_idle_hold = lift_idle && std::strcmp(lift_idle, "hold") == 0;
   const char* side_model = std::getenv("SIM3D_SIDE_MODEL");
@@ -1593,6 +2015,7 @@ void setup(const RobotSetup& robot_setup, const WorldSetup& world_setup, const B
   softenWheels();
   if (any_robot) setupAny();
   else setupV4();
+  gripSetup();
   if (!any_robot || any_string >= 0) settings_used["SIM3D_LIFT_IN_PER_DEG"] = LIFT_IN_PER_DEG;
   if (!any_robot) {
     settings_used["SIM3D_CLAW_DRAG"] = CLAW_DRAG / NM;

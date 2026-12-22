@@ -299,6 +299,56 @@ panel shows their speed.
 The toggle's ratchet motor is the same kind of motor as the claw's, but keeps the weaker model. With the claw's, one sweep
 of the flaps turns the toggle two faces, to the other alliance's colour. Which is real isn't measured: watch a flip.
 
+## Routes that finish, the grip, and the EKF (newest notes)
+
+These come after everything below and replace what it says about the claw's grip, the lift heights and the MCL.
+
+**Numbers, Red Left 5, 24 runs (seeds 1 to 24), default settings:**
+
+| | EKF with landmarks (default) | particle MCL, walls only |
+|---|---|---|
+| all 5 pins on their goals | 19 of 24 runs | 0 of 24 |
+| pins on goals | 106 of 120 | 62 of 120 |
+| position error, mean / 90th percentile | 0.72 / 1.35 in | 1.53 / 2.83 in |
+| time within 1 in / 2 in | 74% / 98% | 30% / 76% |
+
+The fifth pin is let go at 14.3 to 14.6 s and the route ends by 14.9 s. Red Left 4: all 4 in 20 of 24 runs, ends
+at 11.8 s on average. Red Right / Blue 4 and 5 are the same routes mirrored and score alike (6 runs each). Solo
+AWP does **not** work: 2 or 3 pieces, not inside 15 s (`routes.cpp` says why). `LOCALISER=mcl` in the
+environment runs the old filter for comparison.
+
+What changed to get there:
+
+- **The claw holds what it bites** (`SIM3D_CLAW_HOLD`, on by default; `contact` gives the old friction-only
+  claw). ASSUMPTION, from the team: the real ratchet claw grips cups and pins firmly and they drop straight
+  down when it opens. In the model a piece touched by a roller while the motor pulls in is drawn to the seat
+  against the backstop and rides with the lift until the motor reverses. Friction alone let pieces slip out or
+  hang 1 to 2 in low.
+- **A goal's stack is as tall as its top piece.** A Cup+Pin on a goal is a cup with its pin standing 3.3 in out
+  of the top, so each one raises the stack 6.75 in, not 3.3. The run summary now measures the whole stack
+  ("the top of what's on it"), and the code has `LIFT_PER_PIN` (250) and `LIFT_PER_CUP_PIN` (515). Before, the
+  third piece on a goal was carried into the pin below it every time.
+- **Placement bench** (`PL_BENCH=1`, auton "PL Bench"): a Cup+Pin let go over a goal's pin still goes on when it
+  is up to about 1.4 in off centre, set down or dropped from 1.3 in. Over the preload pin on a red goal it
+  failed at 0.6 in: that pin wobbles on the short stake.
+- **The wall stack** is run at in a straight line 28 degrees off square, from a stop on that line
+  (`backOntoWallStackRun()` works out how far to reverse off the goal to be on it). The lift waits for the
+  rollers to stall on the stack.
+- **Into a goal:** the goal is what stops the robot, at about 35 in/s. The robot bounces 0.1 to 0.2 in and
+  about 1 time in 10 lands with an aligner on the goal's base, which pivots the reverse off it. Ending the
+  path 1.5 in short instead placed far fewer pins (95 of 120), so the firm stop stays; with the lift over
+  12 in up it comes in at 0.45 of top speed. The drive in also ends as soon as the goal has stopped the robot
+  (it used to push on for 2 s when the position was an inch short: the "stuck at the goal").
+- **Fast bends:** at full speed the robot slides 2 to 3 in outward on a tight bend (omni wheels, 0.2 sideways
+  grip, ESTIMATE) and the odometry can't see it. The bend past the red goal is taken at 0.55 of top speed. A
+  sideways-slide term in the odometry (`TYRE_S`) made every route worse and is off.
+- **The EKF** (`src/sub/mcl.cpp`, `LOCALISER`): `include/mcl.hpp` describes it. `EKF_TRACE=1` prints every
+  reading it uses.
+
+Not done: the error is not inside 1 in all the time (74% of it). What is left is the slide in fast bends, the
+wheels spinning while pressed on a goal (the seat reset then fixes it), and the sensors reading 1.2% long
+(`SCALE_*` in `mcl.hpp` are still 1.0: measure them on the field).
+
 ## What the runs showed (2026-12-23)
 
 All 12 routes, before and after the sideways model and the claw's release changed (the robot's code as it was):
@@ -451,7 +501,7 @@ these runs are the first test of the grabs. Both set-ups run the same robot code
      across). At the grab the closed rollers overlap those cups, and the planned swing overlaps the near one by
      0.24 in. On the bench the stack was taken 0 times in 93 with those cups there, and 3 of 3 with them removed.
      Real cups may slide aside; `TODO.md` section 3 has the test.
-   - **The lift heights don't count what is on the goal.** A black goal starts with a yellow pin whose top is
+   - **The lift heights don't count what is on the goal.** (Fixed since: `LIFT_PER_PIN`, `LIFT_PER_CUP_PIN`.) A black goal starts with a yellow pin whose top is
      9.10 in, but `LIFT_NEUTRAL_GOAL` (450) is lower than the alliance goal's second height (550); a Cup+Pin adds
      6.69 in to a goal where `LIFT_PER_PIECE` adds 3.28 in (at 0.0131 in per degree). In Red Left 5 the claw ran
      into a black goal's pin and held the robot up for about 2 s.
