@@ -112,6 +112,8 @@ def main():
     r = {G.name: x for G, x in claw[0]['drives']} if claw else {}
     rollers = [v for k, v in r.items() if 'roller claw roller' in k]
     check(len(rollers) == 2 and sorted(rollers) == [-2.0, 2.0], 'the claw motor turns the rollers at twice its speed, opposite ways: %s' % rollers)
+    check(bool(claw) and claw[0]['body'].joint['point'][0] < 0, "the claw motor is on the robot-left pivot")
+    check(not robot.loops, 'no linkage loops (V4 has none)')
     check(any(l['type'] == 'ratchet' for l in robot.links), 'the ratchet')
     check(not robot.idle, 'nothing that turns is left without a motor')
 

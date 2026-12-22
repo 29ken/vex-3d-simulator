@@ -176,6 +176,63 @@ def make_units(parts):
 
 
 # ---------------------------------------------------------------------------------------------------------------
+# Weights. A CAD file's materials are often wrong for VEX's plastic parts (Fusion's VEX library makes most of them
+# steel), so parts whose real material or weight is known get that. kg and kg/m^3; sources in build-robot.py's
+# "Masses" (VEX's knowledge base and product pages, handbooks); ESTIMATE where marked there
+
+KNOWN_KG = [                                            # whole bought things
+    ('motor', None, {11: 0.155, 5.5: 0.114}),
+    ('electronics', re.compile(r'battery(?! clip)', re.I), 0.350),
+    ('electronics', re.compile(r'brain', re.I), 0.285),
+    ('other', re.compile(r'reservoir|air tank', re.I), 0.150),
+]
+METAL = re.compile(r'\b(steel|metal|iron|alumin(i)?um|brass)\b', re.I)
+PLASTIC = [                                             # (kind, name, density): only ever makes a part lighter
+    ('wheel', re.compile(r'flex', re.I), 1150), ('wheel', None, 1200),
+    ('gear', None, 1420), ('sprocket', None, 1420), ('chain', None, 1420), ('bearing', None, 1420),
+    ('insert', re.compile(r'^(?!.*bronze)', re.I), 1200), ('washer', re.compile(r'retainer|nylon|plastic|teflon', re.I), 1420),
+    ('spacer', None, 1140), ('electronics', None, 1200),
+    (None, re.compile(r'polycarb|lexan', re.I), 1200), (None, re.compile(r'\b(plastic|nylon|delrin|acetal|abs|pla)\b', re.I), 1300),
+    (None, re.compile(r'rubber|silicone|\bflaps?\b(?!er)|anti.?slip|\bband\b', re.I), 1200),
+]
+DENSITY = {'channel': 2700, 'angle': 2700, 'plate': 1200, 'standoff': 2700, 'other': 1200, 'spacer': 1140, 'screw': 7850, 'nut': 7850,
+           'washer': 7850, 'shaft': 7850, 'collar': 7850, 'motor': 1000, 'electronics': 1000, 'insert': 1200, 'rod': 7850, 'barrel': 2700}
+
+
+def weigh(units, parts, meshes):
+    """Gives every part its kg (p.kg). Returns what was corrected: {name: (CAD kg, used kg)}"""
+    changed = {}
+    for u in units:
+        text = ' '.join([u.name] + [parts[n].component for n in u.parts])
+        cad = used = 0.0
+        for n in u.parts:
+            p = parts[n]
+            cm3 = meshes[p.mesh].volume * IN3_M3
+            rho = p.density or DENSITY.get(u.kind, 1420)
+            name = u.name + ' ' + p.component
+            for kind, pattern, light in PLASTIC:
+                if (kind is None or kind == u.kind) and (pattern is None or pattern.search(name)) and rho > light:
+                    small = u.kind in ('gear', 'sprocket') and (u.teeth or 99) <= 12
+                    if not METAL.search(name) and not small:
+                        rho = light
+                    break
+            p.kg = cm3 * rho
+            cad += cm3 * (p.density or rho)
+            used += p.kg
+        for kind, pattern, kg in KNOWN_KG:
+            if u.kind == kind and (pattern is None or pattern.search(text)):
+                kg = kg[u.watts] if isinstance(kg, dict) else kg
+                for n in u.parts:
+                    parts[n].kg *= kg / max(used, 1e-9)
+                used = kg
+                break
+        if abs(used - cad) > 0.005:
+            a, b = changed.get(tidy(u.name), (0.0, 0.0))
+            changed[tidy(u.name)] = (a + cad, b + used)
+    return changed
+
+
+# ---------------------------------------------------------------------------------------------------------------
 # Shapes: points on each part, its box, its axis, its mass
 
 def sample(mesh, rng):
@@ -232,7 +289,7 @@ def shape_units(units, parts, meshes, X):
                 cache[p.mesh] = sample(m, rng)
             T = X @ p.X
             clouds.append(cache[p.mesh] @ T[:3, :3].T + T[:3, 3])
-            kg = m.volume * IN3_M3 * (p.density or 1000.0)
+            kg = p.kg
             R = T[:3, :3]
             body = body + Body(kg, R @ m.centroid + T[:3, 3], kg / m.volume * R @ m.inertia @ R.T)
         u.P = np.vstack(clouds)
@@ -397,7 +454,7 @@ def fix_together(units):
     boxes = Boxes(units)
     join = Union(len(units))
     index = {id(u): i for i, u in enumerate(units)}
-    axles, through = [], {}
+    axles, through, screws = [], {}, []
     for i, u in enumerate(units):
         if u.kind not in ('screw', 'shaft'):
             continue
@@ -410,13 +467,14 @@ def fix_together(units):
         if u.kind == 'shaft' or on:
             axles.append({'axle': i, 'on': on, 'through': thru})
         if u.kind == 'screw' and not on:
-            join.join(i, *[j for j in thru])
             # The end of a screw in a motor's or a sensor's thread
             for j in near:
                 if units[j].kind in ('motor', 'electronics') and j not in thru:
                     tips = [u.c + u.s0 * u.u, u.c + u.s1 * u.u]
                     if any(np.all(t > units[j].lo - 0.02) and np.all(t < units[j].hi + 0.02) for t in tips):
-                        join.join(i, j)
+                        thru.append(j)
+            screws.append((i, thru))
+    pivots = fasten(units, join, screws, axles)
     for a in axles:
         u = units[a['axle']]
         inserts = [j for j in a['through'] if units[j].kind == 'insert']
@@ -444,7 +502,124 @@ def fix_together(units):
                 gap = abs((units[k].c - units[j].c) @ u.u) - (units[j].length + units[k].length) / 2
                 if gap < 0.15:
                     join.join(j, k)
-    return join, axles, through
+    return join, axles, through, pivots
+
+
+def same_line(u, v, off=0.12):
+    """Are two screws or shafts on one line?"""
+    return abs(u.u @ v.u) > 0.99 and np.linalg.norm(np.cross(v.c - u.c, u.u)) < off
+
+
+def fasten(units, join, screws, axles):
+    """What screws hold rigidly, and which of them are pivots instead. Two pieces held by screws on two lines or more
+    can't move against each other. Held by one screw, a piece could turn about it: it does if a gear or sprocket
+    fixed to it sits round that screw, or if it is a bar of a linkage (a four-bar) that such a gear moves. Otherwise
+    it is taken as fixed (a brace, a bracket). Joins the rigid ones; returns [(screw, a unit of one piece, a unit of the
+    other)] for the pivots."""
+    FRAME = STRUCTURE
+    solid = Union(len(units))
+    lines = []                                          # (axle unit, [units it holds], is a shaft)
+    for i, thru in screws:
+        hold = [j for j in thru if units[j].kind not in ('nut', 'washer', 'spacer', 'collar', 'insert')]
+        join.join(i, *[j for j in thru if units[j].kind in ('nut', 'washer', 'spacer', 'collar', 'insert')])
+        if hold:
+            lines.append((i, hold, False))
+        # A piece that isn't a frame (a bearing, a motor, a gear, a standoff) goes with the frame it is screwed to
+        frames = [j for j in hold if units[j].kind in FRAME]
+        small = [j for j in hold if units[j].kind not in FRAME]
+        for j in small:
+            if frames:
+                near = min(frames, key=lambda f: abs((units[f].c - units[j].c) @ units[i].u))
+                solid.join(near, j)
+            else:
+                solid.join(small[0], j)
+    for a in axles:                                     # frames on a shaft can turn about it: a line too
+        if units[a['axle']].kind == 'shaft':
+            hold = [j for j in a['through'] + a['on'] if units[j].kind in FRAME or units[j].kind in ('bearing', 'gear', 'sprocket')]
+            if hold:
+                lines.append((a['axle'], hold, True))
+    while True:
+        between = {}
+        for n, (i, hold, shaft) in enumerate(lines):
+            if shaft:
+                continue
+            sets = sorted({solid.find(j) for j in hold})
+            for x in range(len(sets)):
+                for y in range(x + 1, len(sets)):
+                    seen = between.setdefault((sets[x], sets[y]), [])
+                    if not any(same_line(units[i], units[k]) for k in seen):
+                        seen.append(i)
+        rigid = [k for k, seen in between.items() if len(seen) > 1]
+        if not rigid:
+            break
+        for a, b in rigid:
+            solid.join(a, b)
+    has_frame = {solid.find(j) for j, u in enumerate(units) if u.kind in FRAME}
+    # The lines two frames share: (piece, piece, axle, is it driven)
+    edges = []
+    for i, hold, shaft in lines:
+        sets = sorted({solid.find(j) for j in hold} & has_frame)
+        toothed = {solid.find(j) for j, q in enumerate(units) if q.kind in ('gear', 'sprocket') and q.teeth and not q.free
+                   and solid.find(j) in sets and coaxial(units[i], q, 0.1)} if len(sets) > 1 else set()
+        for x in range(len(sets)):
+            for y in range(x + 1, len(sets)):
+                edges.append([sets[x], sets[y], i, bool({sets[x], sets[y]} & toothed), shaft])
+    moving = {k for k, e in enumerate(edges) if e[3]}
+    at = {}
+    for k, (a, b, *_) in enumerate(edges):
+        at.setdefault(a, []).append((b, k))
+        at.setdefault(b, []).append((a, k))
+    grew = True
+    while grew:                                         # a loop of four pivots round a moving one: they all move
+        grew = False
+        for k in list(moving):
+            a, b, i = edges[k][:3]
+            u = units[i]
+            for c, k1 in at[a]:
+                if k1 == k or c in (a, b):
+                    continue
+                for d, k2 in at[c]:
+                    if k2 in (k, k1) or d in (a, b, c):
+                        continue
+                    for e, k3 in at[d]:
+                        if e != b or k3 in (k, k1, k2):
+                            continue
+                        loop = [units[edges[q][2]] for q in (k, k1, k2, k3)]
+                        if all(abs(u.u @ v.u) > 0.99 for v in loop) and not any(
+                                same_line(v, w, 0.4) for n, v in enumerate(loop) for w in loop[n + 1:]):
+                            if not {k1, k2, k3} <= moving:
+                                moving |= {k1, k2, k3}
+                                grew = True
+    apart = {}
+    for k in moving:
+        a, b, i, _, shaft = edges[k]
+        apart[frozenset((a, b))] = i
+    pivots, seen = [], []
+    for k in sorted(moving):
+        a, b, i, _, shaft = edges[k]
+        if not shaft and not any(p[1:] == (a, b) and same_line(units[p[0]], units[i]) for p in seen):
+            seen.append((i, a, b))
+            pivots.append((i, a, b))
+    # The rest are held still: joined, unless that would lock a pivot
+    whole = Union(len(units))
+    for j in range(len(units)):
+        whole.join(solid.find(j), j)
+    locked = [(a, b) for a, b in (tuple(f) for f in apart)]
+    for i, hold, shaft in lines:
+        if shaft:
+            continue
+        for x in hold:
+            for y in hold:
+                a, b = whole.find(x), whole.find(y)
+                if a != b and not any({whole.find(p), whole.find(q)} == {a, b} for p, q in locked):
+                    whole.join(a, b)
+    for i, hold, shaft in lines:
+        if not shaft:
+            join.join(i, hold[0])
+    for j in range(len(units)):
+        if whole.find(j) != j:
+            join.join(whole.find(j), j)
+    return pivots
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -568,7 +743,7 @@ class Robot:
 def build(units, X, drive, notes, fixes=None):
     """All of it: units placed in the robot's frame -> Robot. fixes: the person's corrections (sim3d/README.md)."""
     fixes = fixes or {}
-    join, axles, through = fix_together(units)
+    join, axles, through, pivots = fix_together(units)
     for u in units:
         if u.kind in ('channel', 'angle'):
             u.long = long_axis(u)
@@ -594,6 +769,11 @@ def build(units, X, drive, notes, fixes=None):
             g = join.find(j)
             if g != join.find(a['axle']) and g not in rotor_axis:
                 rotor_axis[g] = (a['axle'], 'free')
+    arms = {}                                           # frames fixed to a shaft: they swing (or spin) with it
+    for g in list(rotor_axis):
+        if rotor_axis[g][1] == 'shaft' and any(units[i].kind == 'channel' for i in groups[g].members):
+            arms[rotor_axis[g][0]] = g
+            del rotor_axis[g]
     for g in rotor_axis:
         groups[g].is_rotor = True
 
@@ -608,7 +788,7 @@ def build(units, X, drive, notes, fixes=None):
             holders.add(join.find(axle))
         else:
             holders |= {join.find(j) for j in through[axle] if units[j].kind == 'bearing'}
-    frames = [g for g, G in groups.items() if not G.is_rotor and any(k in STRUCTURE for k in G.kinds)]
+    frames = [g for g, G in groups.items() if not G.is_rotor and any(k in STRUCTURE for k in G.kinds) and g not in arms.values()]
     if not frames:
         raise SystemExit('No channels, angles or plates in this CAD: only bought parts.')
     biggest = max(frames, key=lambda g: groups[g].body.m)
@@ -676,7 +856,15 @@ def build(units, X, drive, notes, fixes=None):
             for j in a['through']:
                 if units[j].kind in STRUCTURE and group_of[j] is not S and group_of[j] not in hosts:
                     hosts.append(group_of[j])
+        if a['axle'] in arms and S not in hosts:
+            hosts.append(S)
         holds[a['axle']] = hosts
+    proven = set()
+    for i, a, b in pivots:
+        if group_of[a] is not group_of[b]:
+            holds[i] = [group_of[a], group_of[b]]
+            proven.add(i)
+    proven |= set(arms)
 
     def weld(G, H, why=None):
         for i in G.members:
@@ -699,7 +887,7 @@ def build(units, X, drive, notes, fixes=None):
             for H in placed:
                 if H.is_rotor:
                     continue
-                n_touch = 0
+                options = []
                 near = np.all(G.lo < H.hi + TOUCH) and np.all(G.hi > H.lo - TOUCH)
                 touch = H.touching(G.P) if near else np.zeros(len(G.P), bool)
                 slides = side_by_side(units, G, H) if near else []
@@ -711,8 +899,10 @@ def build(units, X, drive, notes, fixes=None):
                     C = C - np.outer(C @ a, a)
                     spread = max(np.linalg.norm(p - q) for p in C for q in C)
                 named = re.search(r'\blift|\bstage|\bslide|\belevator|\bcascade', ' '.join(' '.join(units[i].key) for i in G.members[:40]), re.I)
+                hinge = next((s for s, hosts in holds.items() if G in hosts and H in hosts and s in proven), None)
+                if hinge is not None and not still:
+                    options.append((5, 'hinge', hinge))
                 hinge = next((s for s, hosts in holds.items() if G in hosts and H in hosts), None)
-                options = []
                 if not still and slides and (spread > 2 or named):
                     options.append((4 + 0.001 * len(slides), 'slide', slides[0][2]))
                 if not still and hinge is not None and is_frame(units, G):
@@ -757,6 +947,19 @@ def build(units, X, drive, notes, fixes=None):
             G.joint = {'type': 'hinge', 'axis': turn_axis(s.u), 'point': s.c.copy(), 'range': None, 'on': group_of[x]}
         placed.append(G)
 
+    # Axles the tree didn't use that two bodies share: they close a loop (a four-bar's last pivot)
+    robot.loops = []
+    for i in proven:
+        hosts = holds.get(i, [])
+        for x in range(len(hosts)):
+            for y in range(x + 1, len(hosts)):
+                A, B = hosts[x], hosts[y]
+                if A is B or any(C.parent is D and C.joint and C.joint['type'] == 'hinge' and np.linalg.norm(
+                        np.cross(C.joint['point'] - units[i].c, units[i].u)) < 0.12 for C, D in ((A, B), (B, A))):
+                    continue
+                if not any(l['a'] is A and l['b'] is B and np.linalg.norm(np.cross(l['point'] - units[i].c, units[i].u)) < 0.12 for l in robot.loops):
+                    robot.loops.append({'a': A, 'b': B, 'point': units[i].c.copy(), 'axis': turn_axis(units[i].u)})
+
     # The rotors: each turns in the frame nearest the chassis that holds its axle
     order = {id(G): n for n, G in enumerate(placed)}
     rotors = []
@@ -784,14 +987,23 @@ def build(units, X, drive, notes, fixes=None):
     robot.groups = placed + rotors
     for n, G in enumerate(robot.groups):
         G.name = 'chassis' if G is root else group_name(units, G)
-    seen = {}
-    for G in robot.groups:                              # one name each
-        seen[G.name] = seen.get(G.name, 0) + 1
-    count = {}
-    for G in sorted(robot.groups, key=lambda G: (G.body.c[0], G.body.c[1], G.body.c[2])):
-        if seen[G.name] > 1:
-            count[G.name] = count.get(G.name, 0) + 1
-            G.name = '%s %d' % (G.name, count[G.name]) if seen[G.name] > 1 else G.name
+    same = {}
+    for G in robot.groups:                              # one name each: left and right if that tells them apart
+        same.setdefault(G.name, []).append(G)
+    for name, Gs in same.items():
+        if len(Gs) == 1:
+            continue
+        x = lambda G: float((G.joint or {}).get('point', G.body.c)[0]) if G.joint and G.joint['type'] == 'hinge' and abs(G.joint['axis'][0]) < 0.9 else float(G.body.c[0])
+        sides = {}
+        for G in Gs:
+            sides.setdefault('left' if x(G) < -0.3 else 'right' if x(G) > 0.3 else '', []).append(G)
+        for side, Hs in sides.items():
+            depth = lambda G: 0 if G.parent is None else 1 + depth(G.parent)
+            Hs.sort(key=lambda G: (depth(G), -round(float(G.body.c[1]), 1), float(G.body.c[2])))
+            if re.search(r'\b(left|right)\b', name, re.I):
+                side = ''
+            for n, G in enumerate(Hs):
+                G.name = ' '.join(t for t in (side, name, str(n + 1) if len(Hs) > 1 else '') if t)
     robot.group_of = group_of
     robot.axles, robot.through = axles, through
     find_links(robot)
@@ -814,15 +1026,25 @@ def turn_axis(u):
 
 
 def motors_on(units, s):
-    """Motors a shaft's end is in: [(motor unit index, which end)]"""
+    """Motors a shaft's end is in: [(motor unit index, which end)]. A motor turns one shaft: of those that reach into
+    its box, the one nearest the box's middle (its output is near there; another shaft may only brush past)."""
     out = []
     for j, q in enumerate(units):
         if q.kind != 'motor':
             continue
-        for end, t in ((-1, s.c + s.s0 * s.u), (1, s.c + s.s1 * s.u)):
-            if np.all(t > q.lo - 0.05) and np.all(t < q.hi + 0.05):
-                out.append((j, end))
-                break
+        if not hasattr(q, 'drives'):
+            q.drives, best = None, 1e9
+            for v in units:
+                if v.kind != 'shaft':
+                    continue
+                for end, t in ((-1, v.c + v.s0 * v.u), (1, v.c + v.s1 * v.u)):
+                    if np.all(t > q.lo - 0.05) and np.all(t < q.hi + 0.05):
+                        d = (q.lo + q.hi) / 2 - v.c
+                        off = np.linalg.norm(d - (d @ v.u) * v.u)
+                        if off < best:
+                            best, q.drives = off, (v, end)
+        if q.drives and q.drives[0] is s:
+            out.append((j, q.drives[1]))
     return out
 
 
@@ -1127,12 +1349,13 @@ def read(path, fixes=None, say=print):
     units, left_out, unknown = make_units(parts)
     if not units:
         raise SystemExit('No parts in this CAD file.')
+    corrected = weigh(units, parts, meshes)
     shape_units(units, parts, meshes, np.eye(4))
     X, drive = find_frame(units, notes, fixes.get('front_other_end', False))
     shape_units(units, parts, meshes, X)
     say('Working out what moves (%d parts)...' % len(units))
     robot = build(units, X, drive, notes, fixes)
-    robot.meshes, robot.parts, robot.left_out = meshes, parts, left_out
+    robot.meshes, robot.parts, robot.left_out, robot.corrected = meshes, parts, left_out, corrected
     if left_out:
         notes.append('Left out, as not on the robot: %s.' % ', '.join(sorted({base(parts[n].path[0]) for n in left_out})))
     if unknown:
@@ -1151,6 +1374,8 @@ def show(robot):
     print('\nMotors:')
     for m in robot.motors:
         print('  %4gW on "%s" (%s): %s' % (m['watts'], m['body'].name, m['role'], ', '.join('%s x%.3g' % (G.name, r) for G, r in m['drives'] if G is not m['body']) or 'nothing else'))
+    for l in robot.loops:
+        print('Linkage: "%s" and "%s" are also pinned together at (%s)' % (l['a'].name, l['b'].name, ', '.join('%.2f' % v for v in l['point'])))
     if robot.idle:
         print('Turn freely, with no motor: ' + ', '.join(G.name for G in robot.idle))
     print('\nTo check:')

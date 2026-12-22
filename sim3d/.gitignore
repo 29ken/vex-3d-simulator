@@ -4,3 +4,4 @@ out/
 tools/.cache/
 __pycache__/
 cad/
+robots/

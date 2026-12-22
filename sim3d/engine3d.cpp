@@ -23,9 +23,13 @@
 //   - The field's toggles: bars that rest on their mounts by gravity and roll over when the flaps push them.
 //   - The distance sensors: rays into the 3D field (goals, walls, pieces, and a piece in the claw).
 //   - The IMU: the robot's turn, with the 2D simulator's error and drift.
+// That is V4, from its hand-made model. Any other robot, built from its CAD by sim3d/tools/build_any.py, uses the same
+// engine with its mechanisms read from its model folder: any-robot.h.
 #include "sim-hooks.h"
 #include "sim-engine.h"
-#include "config.hpp"  // the robot's motor ports and lift heights
+#ifndef SIM3D_ANY_ROBOT
+#include "config.hpp"  // V4's motor ports and lift heights
+#endif
 
 #include <mujoco/mujoco.h>
 
@@ -273,7 +277,13 @@ void toRobot(const mjtNum p[3], double out[3]) {
 double qpos(int j) { return d->qpos[m->jnt_qposadr[j]]; }
 double qvel(int j) { return d->qvel[m->jnt_dofadr[j]]; }
 // How far the claw has risen from the bottom: the three stages' slides added up
-double liftHeight() { double h = 0; for (int j : j_lift) h += qpos(j); return h; }
+extern std::vector<int> any_lift;
+double liftHeight() {
+  double h = 0;
+  if (j_lift[0] < 0) for (int j : any_lift) h += qpos(j);
+  else for (int j : j_lift) h += qpos(j);
+  return h;
+}
 // How far open the claw's arms are, 0 shut to 1 at their stop
 // The ratchet: the axle's turn, and how far it is ahead of the carrier (the winch); the pawls stop that at the seat
 double axleAngle() { return qpos(j_axle); }
@@ -281,7 +291,7 @@ double pawlRho() { return qpos(j_axle) - qpos(j_winch); }
 double& pawlSeat() { return m->tendon_range[2 * t_pawl + 1]; }
 // A claw arm's opening (+ = open, 0 = shut): its turn on its pivot shaft plus the shaft's turn (robot.xml arm_l/_r)
 double armOpen(int side) { return side ? qpos(j_slip_r) - qpos(j_claw_shaft_r) : qpos(j_slip_l) - qpos(j_claw_shaft); }
-double clawOpen() { return clampTo((armOpen(0) + armOpen(1)) / 2 / claw_open_range, 0, 1); }
+double clawOpen() { if (j_slip_l < 0) return 0; return clampTo((armOpen(0) + armOpen(1)) / 2 / claw_open_range, 0, 1); }
 // A fixed tendon's coefficient for one of its joints
 void setTendonCoef(int tendon, int joint, double coef) {
   for (int w = m->tendon_adr[tendon]; w < m->tendon_adr[tendon] + m->tendon_num[tendon]; w++)
@@ -529,7 +539,10 @@ void driveMotors(int act, const std::vector<int32_t>& ports, bool is55W, double 
   d->ctrl[act] = 0;
 }
 
+#include "any-robot.h"
+
 void stepMechanisms() {
+  if (any_robot) { stepMechanismsAny(); return; }
   // The lift motors turn the winch directly (+ = winding the string in, the lift going up)
   double w = qpos(j_winch), wv = qvel(j_winch);
   driveMotors(a_lift, lift_ports, false, w, wv, lift_idle_hold);
@@ -623,7 +636,8 @@ void checkClaw() {
   std::vector<int> sides_touched(pieces.size(), 0);  // bit 1 left arm, bit 2 right arm
   std::map<int, int> piece_of_body;
   for (size_t i = 0; i < pieces.size(); i++) piece_of_body[pieces[i].body] = (int)i;
-  for (int c = 0; c < d->ncon; c++) {
+  if (any_robot) anyHolds(sides_touched);
+  else for (int c = 0; c < d->ncon; c++) {
     int b0 = m->geom_bodyid[d->contact[c].geom[0]], b1 = m->geom_bodyid[d->contact[c].geom[1]];
     for (int pass = 0; pass < 2; pass++) {
       int side = arm_side_of_body(pass ? b1 : b0);
@@ -649,8 +663,12 @@ void checkClaw() {
       claw.lost_lift = liftHeight();
     }
     if (claw.lost_ms >= 0 && now_ms - claw.lost_ms >= LET_GO_MS) {
-      const MotorState& cm = motors()[claw_port];
-      releaseHeld(cm.mode == 1 && cm.command < 0 ? "claw opened" : "slipped out");
+      if (any_robot) {
+        releaseHeld("no longer held");
+      } else {
+        const MotorState& cm = motors()[claw_port];
+        releaseHeld(cm.mode == 1 && cm.command < 0 ? "claw opened" : "slipped out");
+      }
     }
   }
   if (claw.held < 0) {
@@ -735,8 +753,16 @@ void stepSensors() {
     double a = ds.mount.angle_deg * PI / 180;
     double local[3] = {ds.mount.x, ds.mount.y, sensorHeight(ds.mount.angle_deg)}, dir_local[3] = {std::sin(a), std::cos(a), 0};
     mjtNum from[3], dir[3];
+    int on = robot_body;
+    auto cad = any_sensor_of.find(entry.first);
+    if (cad != any_sensor_of.end()) {                // where the CAD has it, on whatever body carries it
+      const AnySensor& c = any_sensors[cad->second];
+      local[2] = c.p[2];
+      on = c.body;
+    }
+    const mjtNum* R = d->xmat + 9 * on;
     for (int i = 0; i < 3; i++) {
-      from[i] = d->xpos[3 * robot_body + i] + R[3 * i] * local[0] + R[3 * i + 1] * local[1] + R[3 * i + 2] * local[2];
+      from[i] = d->xpos[3 * on + i] + R[3 * i] * local[0] + R[3 * i + 1] * local[1] + R[3 * i + 2] * local[2];
       dir[i] = R[3 * i] * dir_local[0] + R[3 * i + 1] * dir_local[1] + R[3 * i + 2] * dir_local[2];
     }
     mjtByte groups[mjNGROUP] = {1, 1, 0, 0, 0, 0};  // the field and the pieces, not the robot
@@ -751,7 +777,7 @@ void stepSensors() {
 
 void physicsStep() {
   const double dt = m->opt.timestep;
-  stepDrive(dt);
+  if (any_robot) stepDriveAny(dt); else stepDrive(dt);
   stepSkid2d();
   stepMechanisms();
   // Motors with nothing simulated behind them: speed follows the command
@@ -759,7 +785,8 @@ void physicsStep() {
     if (entry.first == claw_port || entry.first == ratchet_port || std::find(lift_ports.begin(), lift_ports.end(), entry.first) != lift_ports.end()) continue;
     bool drive = false;
     for (const Side& s : sides) drive = drive || std::find(s.ports.begin(), s.ports.end(), entry.first) != s.ports.end();
-    if (drive) continue;
+    if (drive && !any_robot) continue;
+    if (any_robot && anyDrives(entry.first)) continue;
     MotorState& ms = entry.second;
     double target = ms.mode == 1 ? ms.command / 12.0 * ms.free_rpm : (ms.mode == 2 ? ms.command / 100.0 * ms.free_rpm : 0);
     double tau = (ms.mode == 0 && ms.stop_mode == 0) ? 0.4 : 0.05;
@@ -783,7 +810,7 @@ struct Sample {
   int held;
   std::string moved;  // pieces that moved since the last sample: [index, x, y, z, qw, qx, qy, qz], ...
   std::vector<double> mech;  // each mechanism body's pose against its CAD pose, in the robot's frame (7 each)
-  double ch[5];           // the spinning parts' angles (radians): winch, carrier, axle, left wheels, right wheels
+  std::vector<double> ch;  // the spinning parts' angles (radians). V4: winch, carrier, axle, left wheels, right wheels
   std::string mov;        // field toggles that moved: [index, x, y, z, qw, qx, qy, qz], ...
 };
 std::vector<Sample> samples;
@@ -884,12 +911,12 @@ void recordSample(bool all_pieces) {
   }
   // The winch's real turn about +x (its sign: which way the string winds, SIM3D_FLAP_SWEEP); the carrier's 48T
   // meshes with it, so it turns the other way; the axle turns with the carrier when the pawls hold it
-  double sigma = flaps_sweep_down ? 1 : -1, w = qpos(j_winch);
-  s.ch[0] = sigma * w;
-  s.ch[1] = -sigma * w;
-  s.ch[2] = -sigma * axleAngle();
-  s.ch[3] = sides[0].angle;
-  s.ch[4] = sides[1].angle;
+  if (any_robot) {
+    for (const AnyChannel& c : any_channels) s.ch.push_back(anyValue(c.terms));
+  } else {
+    double sigma = flaps_sweep_down ? 1 : -1, w = qpos(j_winch);
+    s.ch = {sigma * w, -sigma * w, -sigma * axleAngle(), sides[0].angle, sides[1].angle};
+  }
   std::string mov;
   for (size_t i = 0; i < toggles.size(); i++) {
     Toggle& t = toggles[i];
@@ -919,7 +946,11 @@ void advanceTo(double target_ms) {
     physicsStep();
     now_ms += 1.0;
     progress++;
-    if (trace_every > 0 && std::fmod(now_ms, trace_every) < 0.5) {
+    if (any_robot && trace_every > 0 && std::fmod(now_ms, trace_every) < 0.5) {
+      double bx = belief.x ? *belief.x : 0, by = belief.y ? *belief.y : 0;
+      std::fprintf(stderr, "t %6.2f  true %7.2f %7.2f %7.1f  code %7.2f %7.2f  z %.3f  lift %.2f\n", now_ms / 1000, true_x, true_y, true_heading * 180 / PI, bx, by, d->xpos[3 * robot_body + 2], liftHeight());
+      traceAny();
+    } else if (trace_every > 0 && std::fmod(now_ms, trace_every) < 0.5) {
       double bx = belief.x ? *belief.x : 0, by = belief.y ? *belief.y : 0, bh = belief.heading ? belief.heading() : 0;
       double turn = frame_turn_deg * PI / 180.0;
       const MotorState& lm = motors()[sides[0].ports[0]];
@@ -1009,6 +1040,12 @@ void watchdog() {
 // ============================================================================
 // SET-UP
 // ============================================================================
+// A file of the field's: beside the robot's model, or in sim3d/model (where the field is) for an imported robot
+std::string fieldFile(const std::string& name) {
+  std::string here = model_dir + "/" + name;
+  return std::ifstream(here).good() ? here : "sim3d/model/" + name;
+}
+
 void loadWorld() {
   const char* dir = std::getenv("SIM3D_MODEL_DIR");
   if (dir && *dir) model_dir = dir;
@@ -1030,6 +1067,9 @@ void loadWorld() {
     return id;
   };
   robot_body = need(mjOBJ_BODY, "robot");
+  bool any = std::ifstream(model_dir + "/mechanisms.txt").good();
+  if (any && robot_body >= 0) loadMechanisms(model_dir + "/mechanisms.txt");
+  if (!any_robot) {
   carriage_body = need(mjOBJ_BODY, "carriage");
   j_winch = need(mjOBJ_JOINT, "winch");
   j_axle = need(mjOBJ_JOINT, "axle");
@@ -1057,16 +1097,20 @@ void loadWorld() {
   const char* wheels[4] = {"wheel_lf", "wheel_lb", "wheel_rf", "wheel_rb"};
   for (int k = 0; k < 4; k++) wheel_geom[k] = need(mjOBJ_GEOM, wheels[k]);
   if (missing) std::_Exit(1);
-  robot_qpos = m->jnt_qposadr[m->body_jntadr[robot_body]];
   sides[0].wheels[0] = 0; sides[0].wheels[1] = 1;
   sides[1].wheels[0] = 2; sides[1].wheels[1] = 3;
   claw_open_range = m->tendon_range[2 * t_arm_l + 1];
+  }
+  if (missing) std::_Exit(1);
+  robot_qpos = m->jnt_qposadr[m->body_jntadr[robot_body]];
   // The moving bodies (any body on the robot with a shape) and each one's pose in the robot's frame with every
   // joint at 0 (the CAD's pose); the flaps' bending ends (bodies under "flaps")
+  std::vector<double> start(d->qpos, d->qpos + m->nq);  // (an imported robot's start angles are already in)
+  mju_copy(d->qpos, m->qpos0, m->nq);
   mj_kinematics(m, d);
   int flaps_body = mj_name2id(m, mjOBJ_BODY, "flaps");
   for (int b = 1; b < m->nbody; b++) {
-    if (b == robot_body || m->body_geomnum[b] == 0) continue;
+    if (b == robot_body || (m->body_geomnum[b] == 0 && !any_robot)) continue;
     int up = b;
     while (up > 0 && up != robot_body) up = m->body_parentid[up];
     if (up != robot_body) continue;
@@ -1084,7 +1128,9 @@ void loadWorld() {
     if (m->body_parentid[b] == flaps_body && m->body_jntnum[b] == 1) flap_joints.push_back(m->body_jntadr[b]);
   }
 
-  std::ifstream list(model_dir + "/pieces.txt");
+  mju_copy(d->qpos, start.data(), m->nq);
+
+  std::ifstream list(fieldFile("pieces.txt"));
   std::string line;
   while (std::getline(list, line)) {
     if (line.empty() || line[0] == '#') continue;
@@ -1263,8 +1309,8 @@ bool toggleFlipped() {
   double off = std::acos(clampTo(-(R[1] * out_x + R[4] * out_y), -1, 1)) * 180 / PI;  // its back vs square to the wall
   toggle_flips++;
   std::string note = at() + "  flipToggle(): the robot's back " + fmt(gap) + " in from the wall, " + fmt(off) +
-                     " deg off square, its centre " + fmt(std::fabs(along)) + " in from the toggle's middle; flaps at " +
-                     fmt(qpos(j_flaps) * 180 / PI) + " deg";
+                     " deg off square, its centre " + fmt(std::fabs(along)) + " in from the toggle's middle";
+  if (j_flaps >= 0) note += "; flaps at " + fmt(qpos(j_flaps) * 180 / PI) + " deg";
   if (gap > 1.0 || off > 10 || std::fabs(along) > 12.92) note += " -- NOT at the toggle";
   events.push_back(note);
   return true;
@@ -1321,6 +1367,8 @@ void adoptMainThread() {
   std::thread(watchdog).detach();
 }
 
+void setupV4();
+void startOnField();
 void setup(const RobotSetup& robot_setup, const WorldSetup& world_setup, const BeliefSource& belief_source) {
   robot = robot_setup;
   world = world_setup;
@@ -1339,6 +1387,12 @@ void setup(const RobotSetup& robot_setup, const WorldSetup& world_setup, const B
   const char* sweep = std::getenv("SIM3D_FLAP_SWEEP");
   flaps_sweep_down = !(sweep && std::strcmp(sweep, "up") == 0);
   loadWorld();
+  if (any_robot) setupAny();
+  else setupV4();
+  startOnField();
+}
+
+void setupV4() {
   // The string: the first stage can't sit lower than the string wound on the winch allows (cascade: the claw
   // rises LIFT_STAGES x that), so its winch coefficient is the drum's radius
   if (std::getenv("SIM3D_LIFT_IN_PER_DEG")) setTendonCoef(t_string, j_winch, -LIFT_IN_PER_DEG / LIFT_STAGES * 180 / PI);
@@ -1365,12 +1419,17 @@ void setup(const RobotSetup& robot_setup, const WorldSetup& world_setup, const B
   sides[0].ports = robot.left_ports;
   sides[1].ports = robot.right_ports;
   gear = robot.inches_per_motor_rev / (2 * PI * WHEEL_RADIUS);
+#ifndef SIM3D_ANY_ROBOT
   if (LIFT_LEFT) lift_ports.push_back(std::abs(LIFT_LEFT) - 1);
   if (LIFT_RIGHT) lift_ports.push_back(std::abs(LIFT_RIGHT) - 1);
   if (CLAW_MOTOR) claw_port = std::abs(CLAW_MOTOR) - 1;
   if (RATCHET_MOTOR) ratchet_port = std::abs(RATCHET_MOTOR) - 1;
+#endif
   for (int32_t p : lift_ports) motors()[p].stopping = 2;
 
+}
+
+void startOnField() {
   // The robot on the tiles where the route starts, facing its heading
   true_x = world.start_x;
   true_y = world.start_y;
@@ -1387,7 +1446,7 @@ void setup(const RobotSetup& robot_setup, const WorldSetup& world_setup, const B
   q[5] = 0;
   q[6] = std::sin(-true_heading / 2);
   // The flaps parked (FLAP_PARK_DEG): the axle turned to match (flaps = k x axle), the pawls seated where it is
-  {
+  if (!any_robot) {
     double k = m->eq_data[mjNEQDATA * e_flap_chain + 1];
     d->qpos[m->jnt_qposadr[j_flaps]] = FLAP_PARK_DEG * PI / 180;
     d->qpos[m->jnt_qposadr[j_axle]] = FLAP_PARK_DEG * PI / 180 / k;
@@ -1398,7 +1457,9 @@ void setup(const RobotSetup& robot_setup, const WorldSetup& world_setup, const B
   // The preload (SIM3D_PRELOAD=none for none): standing on the tiles in the claw, against the backstop, with the
   // arms open just enough to touch it (clawGrab() then squeezes it)
   const char* preload = std::getenv("SIM3D_PRELOAD");
-  if (preload_index >= 0 && !(preload && std::strcmp(preload, "none") == 0)) {
+  if (any_robot && preload_index >= 0 && !(preload && std::strcmp(preload, "none") == 0)) {
+    placePreloadAny(pieces[preload_index]);
+  } else if (preload_index >= 0 && !(preload && std::strcmp(preload, "none") == 0)) {
     Piece& p = pieces[preload_index];
     int jnt = m->body_jntadr[p.body];
     mjtNum* pq = d->qpos + m->jnt_qposadr[jnt];
@@ -1458,7 +1519,7 @@ void setup(const RobotSetup& robot_setup, const WorldSetup& world_setup, const B
   }
   // Settle the robot onto its wheels before the program starts (its motors coasting)
   for (int i = 0; i < 300; i++) {
-    stepDrive(m->opt.timestep);
+    if (any_robot) stepDriveAny(m->opt.timestep); else stepDrive(m->opt.timestep);
     stepMechanisms();
     mj_step(m, d);
   }
@@ -1646,12 +1707,15 @@ std::string scoreReport(std::ostringstream& json) {
   mj_deleteData(d0);
   data << "],\"mech\":[";
   for (size_t k = 0; k < mech_body.size(); k++) data << (k ? "," : "") << "\"" << mech_name[k] << "\"";
-  data << "],\"channels\":[\"winch\",\"carrier\",\"axle\",\"wheel_l\",\"wheel_r\"],\"movable\":[";
+  data << "],\"channels\":[";
+  if (any_robot) for (size_t i = 0; i < any_channels.size(); i++) data << (i ? "," : "") << "\"" << any_channels[i].name << "\"";
+  else data << "\"winch\",\"carrier\",\"axle\",\"wheel_l\",\"wheel_r\"";
+  data << "],\"anyRobot\":" << (any_robot ? "true" : "false") << ",\"movable\":[";
   for (size_t i = 0; i < toggles.size(); i++) data << (i ? "," : "") << "\"" << toggles[i].name << "\"";
   data << "],\"toggles\":" << toggle_json.str() << ",\"flapSweep\":\"" << (flaps_sweep_down ? "down" : "up") << "\",\"clawDrag\":" << fmt3(CLAW_DRAG / NM)
        << ",\"pawlDeg\":" << fmt(PAWL_DEG) << ",\"flapPark\":" << fmt(FLAP_PARK_DEG) << ",\"flapStiff\":" << fmt4(FLAP_STIFF / NM)
        << ",\"robotKg\":" << fmt3(m->body_subtreemass[robot_body]);
-  data << ",\"shapes\":" << readFile(model_dir + "/shapes.json") << ",\"samples\":[";
+  data << ",\"shapes\":" << readFile(fieldFile("shapes.json")) << ",\"samples\":[";
   for (size_t i = 0; i < samples.size(); i++) {
     const Sample& s = samples[i];
     data << (i ? "," : "") << "[" << fmt(s.t);
@@ -1661,7 +1725,7 @@ std::string scoreReport(std::ostringstream& json) {
          << "," << (s.moving ? 1 : 0) << "," << (s.mcl ? 1 : 0) << "," << fmt(s.mx) << "," << fmt(s.my) << ",[" << s.moved << "],[";
     for (size_t k = 0; k < s.mech.size(); k++) data << (k ? "," : "") << (k % 7 < 3 ? fmt3(s.mech[k]) : fmt4(s.mech[k]));
     data << "],[";
-    for (int k = 0; k < 5; k++) data << (k ? "," : "") << fmt3(s.ch[k]);
+    for (size_t k = 0; k < s.ch.size(); k++) data << (k ? "," : "") << fmt3(s.ch[k]);
     data << "],[" << s.mov << "]]";
   }
   data << "]}";
@@ -1738,7 +1802,10 @@ std::string scoreReport(std::ostringstream& json) {
   std::printf("  On the goals at the end:\n%s", score.c_str());
   std::printf("%s", toggle_text.str().c_str());
   std::string sideways = side_model_2d ? std::string("sideways the 2D simulator's skid") : fmt(SIDE_GRIP) + " sideways";
-  std::printf("  ESTIMATES used: lift %.4f in/deg, grip %.2f forward and %s, flaps sweep %s from %.0f deg and bend %.3f N m/rad, claw drag %.3f N m (sim3d/README.md)\n",
+  if (any_robot)
+    std::printf("  ESTIMATES used: %sgrip %.2f forward and %s, frictions as V4's (sim3d/README.md)\n",
+                any_string >= 0 ? ("lift " + fmt4(LIFT_IN_PER_DEG) + " in per motor degree, ").c_str() : "", GRIP, sideways.c_str());
+  else std::printf("  ESTIMATES used: lift %.4f in/deg, grip %.2f forward and %s, flaps sweep %s from %.0f deg and bend %.3f N m/rad, claw drag %.3f N m (sim3d/README.md)\n",
               LIFT_IN_PER_DEG, GRIP, sideways.c_str(), flaps_sweep_down ? "down" : "up", FLAP_PARK_DEG, FLAP_STIFF / NM, CLAW_DRAG / NM);
   if (wrote) std::printf("  Replay: %s\n", output_path.c_str());
   else std::printf("  Could not write the replay (viewer %s, output %s; three.js from sh sim3d/setup.sh)\n", viewer_path.c_str(), output_path.c_str());

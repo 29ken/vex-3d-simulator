@@ -145,6 +145,11 @@ inline double freeRpm(pros::MotorGears gears) {
   if (gears == pros::MotorGears::blue) return 600;
   return 0;  // Keeps the cartridge the port already has
 }
+inline void made(int32_t port, pros::MotorGears gears) {
+  MotorMade& m = motorsMade()[prosPort(port)];
+  m.reversed = port < 0;
+  if (freeRpm(gears) > 0) m.rpm = freeRpm(gears);
+}
 inline int brakeMode(pros::MotorBrake mode) { return mode == pros::MotorBrake::coast ? 0 : (mode == pros::MotorBrake::brake ? 1 : 2); }
 // Encoder counts per degree, for counts units (1800, 900 or 300 per turn for red, green, blue)
 inline double countsPerDegree(int32_t port) {
@@ -214,6 +219,7 @@ class Motor {
   explicit Motor(int8_t port, MotorGears gearset = MotorGears::invalid, MotorUnits encoder_units = MotorUnits::invalid)
       : port_(port), sim_(rwsim::prosPort(port)) {
     rwsim::motorRegister(sim_, rwsim::pros_motor::freeRpm(gearset));
+    rwsim::pros_motor::made(port, gearset);
     if (encoder_units != MotorUnits::invalid) units_ = encoder_units;
   }
 
@@ -261,7 +267,7 @@ class Motor {
   double get_efficiency(uint8_t index = 0) const { (void)index; return 50; }
   int32_t is_over_temp(uint8_t index = 0) const { (void)index; return 0; }
   int32_t is_reversed(uint8_t index = 0) const { (void)index; return port_ < 0; }
-  int32_t set_reversed(bool reverse, uint8_t index = 0) { (void)index; port_ = reverse ? -std::abs(port_) : std::abs(port_); return 1; }
+  int32_t set_reversed(bool reverse, uint8_t index = 0) { (void)index; port_ = reverse ? -std::abs(port_) : std::abs(port_); rwsim::motorsMade()[sim_].reversed = reverse; return 1; }
   int8_t get_port(uint8_t index = 0) const { (void)index; return (int8_t)port_; }
   bool is_installed() { return true; }
   int32_t index() const { return sim_; }  // The simulator's port number
@@ -277,6 +283,7 @@ class MotorGroup {
     for (int8_t port : ports_) {
       sims_.push_back(rwsim::prosPort(port));
       rwsim::motorRegister(sims_.back(), rwsim::pros_motor::freeRpm(gearset));
+      rwsim::pros_motor::made(port, gearset);
     }
     units_.assign(ports_.size(), encoder_units == MotorUnits::invalid ? MotorUnits::degrees : encoder_units);
     brakes_.assign(ports_.size(), MotorBrake::coast);
