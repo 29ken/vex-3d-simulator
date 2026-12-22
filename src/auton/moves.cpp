@@ -14,8 +14,9 @@ constexpr double SCORE_PRESS_VOLTS = 3;               // light press onto the go
 constexpr double GOAL_FROM_CENTRE_WHEN_SEATED = 6.0;  // goal's centre ahead of the robot's when seated, in. CAD: 5.82-6.23. TODO: measure
 constexpr double SEATED_ONLY_WITHIN = 3.0;            // no reset on the goal if RW had the claw further than this from it, in
 constexpr double SEATED_STOPPED_WITHIN = 0.3;         // no reset if the robot still moved this far in the press's last SEATED_CHECK_MS: nothing stopped it, in
+constexpr double SEATED_STEADY_DEG = 1.0;            // ...or still turned this far in it: pivoting on the goal, not in its notch (3D sim: 2 in out)
 constexpr int SEATED_CHECK_MS = 50;                   // (pressing at SCORE_PRESS_VOLTS with nothing in the way, it rolls at about 15 in/s)
-constexpr double SEAT_TRUST_MCL_WITHIN = 2.0;         // no reset if the MCL is this sure of the position and the seat is further than this from it, in
+constexpr int SEAT_SETTLE_MAX_MS = 250;               // still moving after the claw has let go: keep pressing this much longer at most to see it stop
 constexpr double SEAT_GOOD_TO_IN = 1.0;               // how far out the position may be just after a reset from the goal, in. TODO: practice
 
 constexpr double BACK_AWAY_SPEED = 30;         // straight reverse off the goal, in/s; any faster and it runs past the end
@@ -31,6 +32,11 @@ constexpr double WALL_SWING_START_FRACTION = 0.25;  // speed arriving at the swi
 constexpr double WALL_LINED_UP_WITHIN_DEG = 10;     // facing this close to the run-in (and no `through` points) counts as lined up
 constexpr double WALL_SWING_RADIUS = 5;             // radius of the swing and the back-out, at the robot's centre, in. TODO: practice
 constexpr double WALL_SWING_VOLTS = 8;              // swing toward the wall
+// Curving in, the path can end at 20 in/s: on the swing's 5 in radius that needs 80 in/s^2 sideways, over what the
+// omni wheels hold (sim3d: 77), so the robot slid up to 2.5 in along the wall and missed the stack. It brakes to
+// this speed first: 12 in/s needs 29 in/s^2. TODO: practice
+constexpr double WALL_SWING_ENTRY_IPS = 12;
+constexpr int WALL_SWING_ENTRY_MAX_MS = 300;        // and waits no longer than this for it
 constexpr double WALL_SWING_STOP_EARLY_DEG = 3;     // swing cut off this far before the grab angle; it coasts the rest
 constexpr int WALL_SQUARE_UP_MS = 300;              // lined up only: time limit for the turn to the grab angle after the swing
 constexpr double WALL_PUSH = 1.5;                   // swing ends this far short of the stack; the push is at most twice this, in
@@ -230,6 +236,23 @@ static void curveToHeading(double routeHeading, double radius, double volts, dou
     correct_angle = now + std::remainder(heading - now, 360.0);
 }
 
+// The drive's speed from its encoders, in/s, measured over the next 20 ms
+static double wheelSpeed() {
+    auto inches = [] { return (getLeftRotationDegree() + getRightRotationDegree()) / 2 / 360.0 * wheel_distance_in; };
+    double was = inches();
+    pros::delay(20);
+    return std::fabs(inches() - was) / 0.02;
+}
+
+// Brakes until the drive is under `inPerSec` or `maxMs` has gone by
+void slowTo(double inPerSec, int maxMs) {
+    driveChassis(0, 0);
+    stopChassis(pros::MotorBrake::brake);
+    for (int waited = 0; waited < maxMs; waited += 20) {
+        if (wheelSpeed() <= inPerSec) break;
+    }
+}
+
 // Stops the drive dead and holds still for HOLD_STILL_MS, for use before a turn. Every RW move starts by letting
 // the motors coast, so a robot still rolling when a turn starts carries on about 1 in into the turn.
 void stopAndHold() {
@@ -302,8 +325,10 @@ void grabLoosePiece(Pt piece, double nextLift, std::vector<Waypoint> through) {
 //  - RW had the claw more than SEATED_ONLY_WITHIN from the goal on arrival;
 //  - the robot is still moving at the end of the press (SEATED_STOPPED_WITHIN in its last SEATED_CHECK_MS): nothing
 //    stopped it, so it isn't against the goal;
-//  - the MCL is sure of the position to SEAT_TRUST_MCL_WITHIN (a wall reading not long ago) and the seat is
-//    further than that from it.
+//  - it is still turning then (SEATED_STEADY_DEG): it is pivoting on the goal, not sitting in its notch.
+// While it is still moving or turning it presses on, up to SEAT_SETTLE_MAX_MS, to see it stop.
+// Stopped against the goal, the seat is better than the MCL: tried the other way round (the MCL winning when it
+// thought itself sure to 2 in), the MCL was 3 in out in most of the routes it overruled the seat in.
 void scoreOnGoal(Pt goal, double liftHeight, std::vector<Waypoint> through) {
     liftTo(liftHeight);
 
@@ -329,19 +354,28 @@ void scoreOnGoal(Pt goal, double liftHeight, std::vector<Waypoint> through) {
     driveChassis(SCORE_PRESS_VOLTS, SCORE_PRESS_VOLTS);
     pros::delay(CLAW_LET_GO_MS - SEATED_CHECK_MS);
     double nearEnd = wheelsInches();
+    double headingNearEnd = getInertialHeading();
     pros::delay(SEATED_CHECK_MS);
     double pressMoved = std::fabs(wheelsInches() - nearEnd);
+    double pressTurned = degreesApart(getInertialHeading(), headingNearEnd);
+    // Still settling into the goal's notch: press on until it stops, or SEAT_SETTLE_MAX_MS
+    for (int waited = 0; (pressMoved > SEATED_STOPPED_WITHIN || pressTurned > SEATED_STEADY_DEG) && waited < SEAT_SETTLE_MAX_MS; waited += SEATED_CHECK_MS) {
+        nearEnd = wheelsInches();
+        headingNearEnd = getInertialHeading();
+        pros::delay(SEATED_CHECK_MS);
+        pressMoved = std::fabs(wheelsInches() - nearEnd);
+        pressTurned = degreesApart(getInertialHeading(), headingNearEnd);
+    }
     driveChassis(0, 0);
 
     double heading = getInertialHeading();
     Pt centre = pointAhead(onField(goal), heading, -GOAL_FROM_CENTRE_WHEN_SEATED);
-    double seatFromRw = std::hypot(centre.x - x_pos, centre.y - y_pos), sure = mclUncertainty();
     if (clawMissOnArrival > SEATED_ONLY_WITHIN) {
         say("Goal seat: RW had the claw %.1f in from the goal, no reset\n", clawMissOnArrival);
     } else if (pressMoved > SEATED_STOPPED_WITHIN) {
         say("Goal seat: still moving %.1f in in the press's last %d ms, so not against the goal: no reset\n", pressMoved, SEATED_CHECK_MS);
-    } else if (sure < SEAT_TRUST_MCL_WITHIN && seatFromRw > SEAT_TRUST_MCL_WITHIN) {
-        say("Goal seat: %.1f in from where the MCL is sure to %.1f in the robot is: no reset\n", seatFromRw, sure);
+    } else if (pressTurned > SEATED_STEADY_DEG) {
+        say("Goal seat: still turning %.1f deg in the press's last %d ms, so not in the goal's notch: no reset\n", pressTurned, SEATED_CHECK_MS);
     } else {
         say("Goal seat: (%.2f, %.2f) -> (%.2f, %.2f)\n", x_pos, y_pos, centre.x, centre.y);
         setPose(centre.x, centre.y, heading);
@@ -423,6 +457,7 @@ void grabWallStack(Pt stack, double nextLift, std::vector<Waypoint> through, dou
     if (!atLineUpPoint) through.push_back({lineUp.x, lineUp.y, WALL_LINE_UP_FRACTION});
     through.push_back({runInEnd.x, runInEnd.y, WALL_SWING_START_FRACTION});
     followPathThrough(through, FORWARDS, STOP_AT_END);
+    slowTo(WALL_SWING_ENTRY_IPS, WALL_SWING_ENTRY_MAX_MS);
     logStep("to the wall stack");
 
     curveToHeading(grabHeading, side * WALL_SWING_RADIUS, WALL_SWING_VOLTS, WALL_SWING_STOP_EARLY_DEG, 0);

@@ -38,6 +38,8 @@ constexpr int LAG_TICKS = 4;                  // a reading is about 40 ms old (1
 constexpr double MIN_RANGE_IN = 1.5, MAX_RANGE_IN = 60;
 constexpr double MAX_TURN_DPS = 150;          // old readings are least use while spinning
 constexpr double MAX_OFF_SQUARE_DEG = 12;     // clear walls only echo when the beam is near square to them
+// (In the 3D simulator, whose beam reads at any angle, 20 or 25 made the position worse, not better: an angled beam
+// catches goals and pieces more often. Widen it only if the angle test in TODO.md says the real sensor reads there.)
 constexpr double CONE_TAN = 0.25;             // the beam's half-width, about 14 degrees
 constexpr double EDGE_IN = 1;                 // a beam this close to a thing's edge might or might not catch it
 constexpr double BACK_TOGGLE_RANGE_IN = 11.5; // further out, the back sensor's beam catches a toggle

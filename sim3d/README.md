@@ -320,9 +320,9 @@ simulator's copy of the robot's code, 2026-12-23):
    on the spot). When the IMU turned more (a goal or a wall turned the robot), only the uncertainty grows. The
    position never goes nearer a wall than 6 in (half the robot's width): RW once had it 59 in past one.
 3. **`scoreOnGoal` set RW's position to the goal's seat when the robot wasn't there.** Now it doesn't if the robot
-   was still moving in the last 50 ms of its press onto the goal (nothing stopped it), or if the MCL is sure of the
-   position to 2 in and the seat is further than that from it. Of 30 jumps of RW's position (resets and the MCL
-   moving it in one go) in the 12 routes, 28 made it nearer the truth.
+   was still moving in the last 50 ms of its press onto the goal (nothing stopped it). (A rule letting a sure MCL
+   overrule the seat was tried and taken out: the MCL was 3 in out in most of the routes it overruled.) Of 30
+   jumps of RW's position (resets and the MCL moving it in one go) in the 12 routes, 28 made it nearer the truth.
 
 | RW's position off, all 12 routes | Before the MCL changes | After |
 |---|---|---|
@@ -337,6 +337,44 @@ toggle (112), or the robot turning faster than 150 degrees a second (69). The ro
 square 15 to 45% of the time, within 20 degrees 26 to 61%. Whether the sensors read right on the field's clear
 walls at 20 or 25 degrees is a practice test (`TODO.md`, section 4); the simulator's sensor is a ray, so it can't
 say. The new numbers (`DRIFT_PER_IN`, `SLIP_IGNORE_DEG`, `SEATED_STOPPED_WITHIN`) are estimates too.
+
+### Toward 3 in (2026-12-23, later)
+
+The aim: the robot's true path within 3 in of the planned one (the replay's solid line), all the way. Measured
+here as the true position's distance from the plan, worst in each route, 12 routes at seeds 1, 2 and 3 (36 runs):
+
+| True path off the plan | Before | After |
+|---|---|---|
+| Worst in a run, the median | 6.3 in | 3.4 in |
+| Runs never more than 3 in off | 4 of 36 | 13 of 36 |
+| Runs never more than 4 in off | 12 of 36 | 23 of 36 |
+| Time spent more than 3 in off | 14.1% | 10.6% |
+
+What changed:
+1. **Curves slowed** (`path_max_lateral_accel` 120 to 55 in/s^2, `rw-config.cpp`): at 120 every route slid about
+   4 in sideways in its first bend, which the encoders can't see.
+2. **The swing onto a wall stack starts slow** (`slowTo()` before it, 12 in/s): the path could end at 20 in/s, and
+   on the swing's 5 in radius the robot slid 2.5 in along the wall, then jammed its claw beside the stack.
+3. **No goal-seat reset while the robot is still turning** (`SEATED_STEADY_DEG`): arriving at an angle, it pivots
+   on the goal with its claw short of the notch, and the reset put it 2 in wrong. The resets that are made land
+   within 0.2 in of the truth in 71 of 76.
+
+Tried and left out: the MCL taking readings up to 20 or 25 degrees off square (worse: an angled beam catches goals
+and pieces more), turns with an acceleration limit (`turnProfiled`) and drive slew limits (no better over three
+seeds), and pressing longer into a goal (later moves suffer more than the reset gains).
+
+What still keeps it over 3 in:
+- **The wall stacks.** No route takes one in the simulator (nor did it before): the robot's front corner at 22
+  degrees meets the bare cup beside the stack, the claw stops 3 in short, and when the lift goes up the claw
+  hooks the stack and the robot sits there, wheels spinning, for the rest of the auton. That is the 11 to 15 in
+  runs. Above, "Wall stacks have a bare cup touching them on each side"; the test is in `TODO.md`, section 3.
+- **Where no sensor sees a wall square on.** Running in to a wall stack (60 degrees off square, then 22) no
+  sensor is within 12 degrees of square to a wall in range, so the position along that wall goes unchecked.
+- **Driving into a goal.** It meets the goal at up to 40 in/s and the wheels count about 1.5 in more; the seat
+  reset fixes that 0.2 s later.
+
+RW's own idea of where it is was little changed by these (off by 2.5 in on average, as before); the robot follows
+the plan better because it slides less and the resets it makes are right.
 
 ## What the runs showed (2026-12-22)
 

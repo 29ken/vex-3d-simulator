@@ -189,6 +189,14 @@ picker.
       rollers take it? Does the cup beside it get in the way? A bare cup touches
       each wall stack on both sides; in the 3D simulator the closed rollers hit
       them and the stack is never taken with them there.
+- [ ] **Into a wall stack's swing:** the robot brakes to 12 in/s
+      (`WALL_SWING_ENTRY_IPS`, `src/auton/moves.cpp`) before swinging onto the
+      stack. If it still slides along the wall in the swing, lower it; if it
+      never does, raise it toward 20 to save time.
+- [ ] **Turning on a goal:** arriving at an angle, the robot can pivot on the
+      goal instead of sitting in its notch; then the log says "Goal seat: still
+      turning" and no reset is made. If the log says that while the claw is
+      really in the notch, raise `SEATED_STEADY_DEG` (1 degree in 50 ms).
 - [ ] **Pressing into a goal:** does the robot ride up on the goal's base (the
       front aligners clear it by nothing in the CAD)? In the 3D simulator it can,
       and then sits on it with its wheels spinning.
@@ -228,10 +236,11 @@ behind the robot, looking toward the claw.
       10, 20, 25 and 30 degrees off square: the reading should be the distance
       along the beam (tape from the lens to the wall along the way it points). If
       readings go wrong below 12 degrees, lower `MAX_OFF_SQUARE_DEG` in
-      `src/sub/mcl.cpp`. If they stay right to 20 or 25, raise it to there: that
-      matters more than anything else on this page. The MCL uses about 2% of the
-      readings, mostly because the routes spend most of their time more than 12
-      degrees off square (only 15 to 45% within it, 26 to 61% within 20).
+      `src/sub/mcl.cpp`. If they stay right to 20 or 25, raising it lets the MCL
+      use more readings (it uses about 2%: the routes are within 12 degrees of
+      square only 15 to 45% of the time, 26 to 61% within 20). But in the 3D
+      simulator raising it made the position worse (an angled beam catches goals
+      and pieces more): raise it a step at a time and watch the runs.
 - [ ] **Slip, driving normally:** run an auton with nothing in the way. The
       MCL's line at the end says "the wheels slipped N in (M steps)". On clean
       driving N should be under about 1 in; if it is more, the encoders and the
@@ -239,8 +248,8 @@ behind the robot, looking toward the claw.
       `src/sub/mcl.cpp` until it is. Then push the robot by hand against a wall
       while it drives: N should grow.
 - [ ] **Goal seats:** in a run's log, each score says "Goal seat:" and either
-      resets the position or says why not ("still moving", "RW had the claw",
-      "the MCL is sure"). Check a few against where the robot really was.
+      resets the position or says why not ("still moving", "still turning",
+      "RW had the claw"). Check a few against where the robot really was.
 - [ ] **Where the sensors sit:** with the robot's back flat on a wall, "back"
       should read about 5.7 in; with a side flat on it, that side should read
       about 2.2 in. Off by an inch or more: measure that sensor and correct its
