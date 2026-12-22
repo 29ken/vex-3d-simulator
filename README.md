@@ -152,7 +152,8 @@ Other useful options: `--seed N` (a different random run), `--wall stick`
 autons with real physics: the field's goals and all its Cups and Pins as solid
 bodies, the omni wheels' slide, the lift's height, and where each piece the claw
 lets go lands. It writes a 3D replay to `sim3d/out/`. Its unmeasured numbers, and
-what its first runs showed, are in `sim3d/README.md`.
+what its first runs showed, are in `sim3d/README.md`. For any other robot, or a
+new CAD: `sh sim3d/app.sh` (drop in its STEP file, pick the code's folder, run its autons).
 
 ```
 sh sim3d/setup.sh                                          # once

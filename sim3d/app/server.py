@@ -131,7 +131,7 @@ def robots():
 def robot(name):
     folder = folder_of(name)
     kept = load(os.path.join(folder, 'app.json'), {})
-    kept.setdefault('code', ROOT)
+    kept.setdefault('code', (load(os.path.join(folder, 'wiring.json')) or {}).get('code') or ROOT)
     kept.setdefault('starts', {})
     return {'name': name, 'map': load(os.path.join(folder, 'map.json')), 'fixes': load(os.path.join(folder, 'fixes.json'), {}), 'wiring': load(os.path.join(folder, 'wiring.json')),
             'app': kept, 'routes': routes(kept['code'])}

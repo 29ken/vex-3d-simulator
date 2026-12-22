@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Robot simulator</title>
 <style>
@@ -35,6 +36,8 @@
   input.num { width: 74px; padding: 3px 6px; }
   input.wide { flex: 1 1 200px; min-width: 0; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  a { color: var(--accent); }
+  summary { cursor: pointer; font-weight: 600; margin-top: 14px; }
   .muted { color: var(--muted); } .small { font-size: 12.5px; }
   .bad { color: var(--bad); } .warn { color: var(--warn); } .good { color: var(--good); }
   #view { width: 100%; height: min(58vh, 620px); display: block; touch-action: none; border-radius: 6px; cursor: grab; }
@@ -102,10 +105,11 @@
       <div id="facts"></div>
       <h3>What to check</h3>
       <ul class="notes small" id="notes"></ul>
-      <h3>Put things right</h3>
-      <p class="muted small" style="margin:0 0 4px">Only what the CAD got wrong or can't show. Leave a box empty to use what was found. Point at a mechanism to light it up.</p>
+      <details id="right"><summary>Put things right</summary>
+      <p class="muted small" style="margin:6px 0 4px">Only what the CAD got wrong or can't show. Leave a box empty to use what was found. Point at a mechanism to light it up.</p>
       <div id="parts"></div>
       <div class="row" style="margin-top:8px"><button id="rebuild" class="main" disabled>Build again with these</button><span class="small muted" id="rebuild-note"></span></div>
+      </details>
     </section>
 
     <section class="card">
@@ -400,7 +404,7 @@ const ask = () => ({ robot: R.name, code: $('code').value, auton: $('auton').val
 $('run').onclick = () => go('Running it', async () => {
   const done = await follow(await post('/api/run', ask()));
   if (!done) return;
-  $('replay').src = done.page;
+  $('replay').src = done.page + '#embed=1';
   $('replay-link').href = done.page;
   $('tab-replay').disabled = false;
   pane('replay');

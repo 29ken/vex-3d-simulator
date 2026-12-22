@@ -616,6 +616,13 @@ const SIM = /*SIM3D_DATA*/null;
     cameraSelect.value = asked.get('camera');
     if (cameraSelect.value === 'top') setTop();
   }
+  if (asked.has('embed')) {         // inside the app: the player above the view, where it can be seen without scrolling
+    const box = document.querySelector('.field-wrap'), player = document.querySelector('.controls').parentElement;
+    player.style.cssText = 'border:0;padding:0 0 10px';
+    box.prepend(player);
+    document.querySelector('header').hidden = true;
+    document.querySelector('header').style.display = 'none';
+  }
   if (asked.has('t')) { k = indexAt(parseFloat(asked.get('t')) || 0); playTime = S[k][0]; }
   draw();
 })();

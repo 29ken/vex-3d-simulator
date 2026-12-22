@@ -14,6 +14,9 @@ The 2D simulator is quicker and checks the routes' moves. This one checks what t
 - Whether the robot's frame hits a goal or a piece, and how the omni wheels slide.
 - Whether the lift holds its height.
 
+**Another robot, or a new CAD?** `sh sim3d/app.sh`: put in the robot's STEP file and the code's folder, and it works out
+the rest ("Any robot", below).
+
 Everything here rests on estimates (the table below): read what it shows as "what to check at practice", not as
 results.
 
@@ -290,6 +293,11 @@ stiff rubber is, or how charged the battery is. Those are estimates until measur
 grab is missed, everything after it is different. *How sure is it?* says how far into a run to believe it. Fitting it to
 real logs is what makes that longer.
 
+How well the fitting works was tested on a made-up "real" log (V4 on Red Left 4 with other grips and another lift): the
+run went from 2.9 in off the log to 0.3 in off (the usual difference), and sideways grip came out at 0.33 where 0.31 was
+right. Forward grip hardly shows in that route: 0.73 to 0.89 matched about as well. No log of the real robot has been
+tried yet.
+
 **What it needs from the CAD.** Real VEX parts with their usual names ("36T High Strength Gear", "V5 Smart Motor"), in
 place, motors on their shafts. Chains, string, rubber bands and tubing needn't be drawn: two sprockets in line are taken
 as chained, and a lift with a winch as strung.
@@ -302,6 +310,10 @@ screens) can't be compiled for this computer. The field and its pieces are this 
 strings and ratchets are couplings between joints, motors push on the joints they are geared to with the V5 motors'
 torque curves (5.5 W motors at their own 200 rpm), and rubber parts bend. The drive is as V4's, with each side's own
 motors, gears and wheels, omni or not. V4's hand-made model (`sim3d/model`) doesn't use any of this and runs as before.
+
+Checked with `sim3d/tests/`: V4's STEP export against its hand-made map (every one of 1001 parts in the right moving
+body), and a made-up second robot with a plain PROS project, from its CAD file to its replay. V4 and that one are the
+only robots it has seen, so look over what it says about yours.
 
 Robots are kept in `sim3d/robots/NAME/`: `fixes.json` is your corrections and what was fitted (kept when the CAD is put
 in again), `map.json` what was found, `mechanisms.txt` and `robot.xml` what the engine loads, `wiring.txt` the ports.
