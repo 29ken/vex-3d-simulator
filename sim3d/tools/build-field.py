@@ -876,7 +876,7 @@ def main():
     movable = {}
     for name, t in toggles.items():
         movable[name] = dict(parts=[hull_json(p) for p in tshapes.values()],
-                             faces=[dict(colour=FACE_COLOURS[name][f['kind']], quad=f['quad']) for f in tfaces],
+                             faces=[dict(kind=f['kind'], colour=FACE_COLOURS[name][f['kind']], quad=f['quad']) for f in tfaces],
                              pos=t['B'][:3, 3].round(4).tolist(), quat=quat(t['B'][:3, :3]).round(6).tolist())
     json.dump(dict(fixed=placed, shapes=shapes, hulls=hulls, movable=movable), open(os.path.join(out_dir, 'shapes.json'), 'w'))
     json.dump(dict(pieces=pieces), open(os.path.join(out_dir, 'pieces.json'), 'w'))

@@ -2,7 +2,9 @@
 // motors with fixed voltages and prints what the lift, ratchet, flaps, claw and the field's toggle do.
 // Build and run: sh sim3d/tools/mechtest.sh [flip|lift|claw|all] [replay name]
 // It includes the engine itself, to read its state directly. MECHTEST_EVERY=10 prints the flip every 10 ms (default
-// 100); MECHTEST_CONTACTS=1 also lists the flaps' contacts. The simulator's SIM3D_* options apply (sim3d/README.md).
+// 100); MECHTEST_CONTACTS=1 also lists the flaps' contacts. For the flip, MECHTEST_ALONG=6.78 stands the robot that
+// far along the wall from the toggle's middle (default 4.86, as the autons), and MECHTEST_PRESS=0 leaves out the 4 V that
+// hold its back on the wall. The simulator's SIM3D_* options apply (sim3d/README.md).
 #include "../engine3d.cpp"
 
 #include <cstdio>
@@ -87,8 +89,9 @@ void flipTest() {
   std::printf("\n== Flip: pressed back onto the wall at 4 V (as moves.cpp's TOGGLE_PRESS_VOLTS), ratchet motor -12 V until the flaps\n"
               "   have turned 180 deg, then 0 V (the lift at HOLD) ==\n");
   for (int32_t p : LIFT) motorStop(p, 2);
-  volts(LEFT, -4);
-  volts(RIGHT, -4);
+  double press = envOr("MECHTEST_PRESS", 4);  // volts that hold the robot's back on the wall (0: just standing there)
+  volts(LEFT, -press);
+  volts(RIGHT, -press);
   wait(40);
   status("start");
   std::printf("  robot at %.3f %.3f %.3f; toggle_nx body at %.3f %.3f %.3f\n", d->xpos[3 * robot_body], d->xpos[3 * robot_body + 1],

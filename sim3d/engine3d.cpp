@@ -1720,21 +1720,22 @@ std::string scoreReport(std::ostringstream& json) {
   size_t pos = html.find(marker);
   if (pos != std::string::npos && !three.empty()) {
     html.replace(pos, marker.size(), data.str());
-    // The CAD robot for the replay, next to it (a page opened from a file can load a script beside it), named by
-    // its contents so a replay keeps drawing the robot it was run with after the robot is rebuilt
-    std::string mesh = readFile(model_dir + "/robot-render.js");
-    if (!mesh.empty()) {
+    // The CAD robot and field for the replay, next to it (a page opened from a file can load a script beside it),
+    // named by their contents so a replay keeps drawing what it was run with after they are rebuilt
+    for (const std::string part : {"robot", "field"}) {
+      std::string mesh = readFile(model_dir + "/" + part + "-render.js");
+      if (mesh.empty()) continue;
       uint64_t h = 1469598103934665603ull;  // FNV-1a
       for (unsigned char c : mesh) h = (h ^ c) * 1099511628211ull;
       char name[40];
-      std::snprintf(name, sizeof name, "robot-mesh-%08llx.js", (unsigned long long)(h & 0xffffffffull));
+      std::snprintf(name, sizeof name, "%s-mesh-%08llx.js", part.c_str(), (unsigned long long)(h & 0xffffffffull));
       size_t slash = output_path.find_last_of('/');
       std::string mesh_path = (slash == std::string::npos ? std::string("") : output_path.substr(0, slash + 1)) + name;
       if (readFile(mesh_path).size() != mesh.size()) {
         std::ofstream mesh_out(mesh_path, std::ios::binary);
         mesh_out << mesh;
       }
-      std::string tag = "<script src=\"robot-mesh.js\">";
+      std::string tag = "<script src=\"" + part + "-mesh.js\">";
       size_t at = html.find(tag);
       if (at != std::string::npos) html.replace(at, tag.size(), std::string("<script src=\"") + name + "\">");
     }
