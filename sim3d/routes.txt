@@ -1,4 +1,4 @@
-# The routes sim3d/run-all.sh runs, one per line: auton name | start X,Y,HEADING (the main README's table)
+# The routes sim3d/run-all.sh runs, one per line: auton name | start X,Y,HEADING
 Red Left 4|-62.61,-4.86,90
 Red Left 5|-62.61,-4.86,90
 Red Solo AWP|-62.61,-4.86,90

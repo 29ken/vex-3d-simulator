@@ -58,7 +58,7 @@ One route:
 sh sim3d/run-sim3d.sh "Red Left 4" --start -62.61,-4.86,90
 ```
 
-The same `--start` positions and auton names as the 2D simulator (see the main README). `--time`, `--seed`,
+The same `--start` positions and auton names as the 2D simulator (listed in `routes.txt`). `--time`, `--seed`,
 `--ideal` (no sensor noise or IMU drift) and `--out` work as there. `--frame`, `--goal-seat`, `--walls`, `--size`
 and `--profile` don't apply: the robot here is `model/robot.xml`, the field is always the full Override field, and
 the drive is the motor model below.
