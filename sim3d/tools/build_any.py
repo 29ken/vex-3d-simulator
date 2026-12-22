@@ -33,10 +33,11 @@ from scipy.spatial import ConvexHull, cKDTree
 HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
+import meshcut                                          # welding and cutting meshes
 import recognise
 from recognise import Body
 
-if 'build_robot' not in sys.modules:                    # V4's builder: its mesh tools are used here (also in worker processes)
+if 'build_robot' not in sys.modules:                    # V4's builder: its numbers are used here (also in worker processes)
     _spec = importlib.util.spec_from_file_location('build_robot', os.path.join(HERE, 'build-robot.py'))
     _mod = importlib.util.module_from_spec(_spec)
     sys.modules['build_robot'] = _mod
@@ -533,7 +534,7 @@ def convex_pieces(u, robot):
         p = robot.parts[k]
         m = robot.meshes[p.mesh]
         X = robot.X @ p.X
-        P, G = v4.weld(m.V, m.F)
+        P, G = meshcut.weld(m.V, m.F)
         if len(G) > 3000:
             P, G = fast_simplification.simplify(P.astype(np.float32), G.astype(np.int32), target_reduction=1 - 3000 / len(G))
         Vs.append(np.asarray(P, float) @ X[:3, :3].T + X[:3, 3])
@@ -783,7 +784,7 @@ def cut_job(job):
     and never more than `most` (a motor's or the brain's insides can't be seen anyway)"""
     key, V, F, start, most = job
     import fast_simplification
-    P, G = v4.weld(V, F)
+    P, G = meshcut.weld(V, F)
     if len(G) == 0:
         return key, V, F
     rng = np.random.default_rng(4)
@@ -791,10 +792,10 @@ def cut_job(job):
     t = start
     while t < len(G):
         A, B = fast_simplification.simplify(P.astype(np.float32), G.astype(np.int32), target_reduction=1 - t / len(G))
-        if len(B) >= 4 and (t >= most or np.percentile(v4.to_mesh(W, np.asarray(A, float), np.asarray(B, np.int64)), 97) < DRAW_TOL):
-            return (key, *v4.split_creases(np.asarray(A, float), np.asarray(B, np.int64)))
+        if len(B) >= 4 and (t >= most or np.percentile(meshcut.to_mesh(W, np.asarray(A, float), np.asarray(B, np.int64)), 97) < DRAW_TOL):
+            return (key, *meshcut.split_creases(np.asarray(A, float), np.asarray(B, np.int64)))
         t *= 2
-    return (key, *v4.split_creases(P, G))
+    return (key, *meshcut.split_creases(P, G))
 
 
 def draw(folder, model, channels, source, cache, say):
