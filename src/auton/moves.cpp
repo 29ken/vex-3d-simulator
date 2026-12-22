@@ -10,7 +10,13 @@ constexpr double GRAB_LIFT_EARLY = 0.75;  // lift starts up once the piece is th
 constexpr double SCORE_SLOW_FROM = 8;                 // down to SCORE_SLOW_FRACTION this far before the claw is over the goal, in
 constexpr double SCORE_SLOW_FRACTION = 0.7;           // speed into the goal, fraction of TOP_SPEED
 constexpr double SCORE_AIM_PAST = 0.5;                // aims the claw this far past the goal's centre, in
-constexpr double SCORE_PRESS_VOLTS = 3;               // light press onto the goal while the claw lets go
+constexpr double SCORE_PRESS_VOLTS = 2;               // light press onto the goal while the lift sets the piece down
+// Over the goal, the lift sets the piece down into it before the claw lets go, and the robot lets go unpowered.
+// Dropped from where it arrived (before 2026-12-23), the preload went in only 4 times in 10 in the 3D simulator:
+// the robot was still turning, or pressing on, as it let go, and the pin rolled off the far side or caught on the
+// rim. Set down this way it went in 96 times in 96 (12 routes x 8 seeds; 75 to 105 degrees all did).
+constexpr double SCORE_SET_DOWN_DEG = 90;             // lift degrees down from the scoring height (about 1.2 in). TODO: practice
+constexpr int SCORE_SET_DOWN_MS = 150;                // time for the lift to get there
 constexpr double GOAL_FROM_CENTRE_WHEN_SEATED = 6.0;  // goal's centre ahead of the robot's when seated, in. CAD: 5.82-6.23. TODO: measure
 constexpr double SEATED_ONLY_WITHIN = 3.0;            // no reset on the goal if RW had the claw further than this from it, in
 constexpr double SEATED_STOPPED_WITHIN = 0.3;         // no reset if the robot still moved this far in the press's last SEATED_CHECK_MS: nothing stopped it, in
@@ -318,15 +324,17 @@ void grabLoosePiece(Pt piece, double nextLift, std::vector<Waypoint> through) {
 // with the lift going to `liftHeight` on the way. The straight run in comes from the last `through` point (or
 // from the robot, with none) and slows to SCORE_SLOW_FRACTION when there is room, at a top speed that gets the
 // lift close enough on arrival; if it isn't, the robot waits for it (up to 1.5 s). The path aims SCORE_AIM_PAST
-// past the goal because RW's path follower stops up to 1 in short. While the claw lets go the robot presses
-// lightly onto the goal, at no cost in time, as the reset below is only right with the aligner against the
-// goal's base. Then, seated, x and y are reset from the goal's known place (GOAL_FROM_CENTRE_WHEN_SEATED; the
-// IMU gives the heading), unless it probably isn't seated, or the distance sensors know better:
+// past the goal because RW's path follower stops up to 1 in short. There the robot presses lightly onto the goal
+// (SCORE_PRESS_VOLTS: the reset below is only right with the aligner against the goal's base) while the lift sets
+// the piece down into the goal (SCORE_SET_DOWN_DEG), then lets go with the drive off: a piece let go while the
+// robot still turns or pushes rolls off. Then, seated, x and y are reset from the goal's known place
+// (GOAL_FROM_CENTRE_WHEN_SEATED; the IMU gives the heading), unless it probably isn't seated, or the distance
+// sensors know better:
 //  - RW had the claw more than SEATED_ONLY_WITHIN from the goal on arrival;
-//  - the robot is still moving at the end of the press (SEATED_STOPPED_WITHIN in its last SEATED_CHECK_MS): nothing
-//    stopped it, so it isn't against the goal;
+//  - the robot is still moving as the claw finishes letting go (SEATED_STOPPED_WITHIN in its last SEATED_CHECK_MS):
+//    nothing stopped it, so it isn't against the goal;
 //  - it is still turning then (SEATED_STEADY_DEG): it is pivoting on the goal, not sitting in its notch.
-// While it is still moving or turning it presses on, up to SEAT_SETTLE_MAX_MS, to see it stop.
+// While it is still moving or turning it waits, up to SEAT_SETTLE_MAX_MS, to see it stop.
 // Stopped against the goal, the seat is better than the MCL: tried the other way round (the MCL winning when it
 // thought itself sure to 2 in), the MCL was 3 in out in most of the routes it overruled the seat in.
 void scoreOnGoal(Pt goal, double liftHeight, std::vector<Waypoint> through) {
@@ -346,12 +354,15 @@ void scoreOnGoal(Pt goal, double liftHeight, std::vector<Waypoint> through) {
     }
     logStep("in");
 
+    driveChassis(SCORE_PRESS_VOLTS, SCORE_PRESS_VOLTS);
+    liftTo(liftHeight - SCORE_SET_DOWN_DEG);
+    pros::delay(SCORE_SET_DOWN_MS);
+    driveChassis(0, 0);
     clawRelease();
     Pt claw = pointAhead({x_pos, y_pos}, getInertialHeading(), CLAW_REACH);  // where RW has the claw
     Pt goalOnField = onField(goal);
     double clawMissOnArrival = std::hypot(claw.x - goalOnField.x, claw.y - goalOnField.y);
     auto wheelsInches = [] { return (getLeftRotationDegree() + getRightRotationDegree()) / 2 / 360.0 * wheel_distance_in; };
-    driveChassis(SCORE_PRESS_VOLTS, SCORE_PRESS_VOLTS);
     pros::delay(CLAW_LET_GO_MS - SEATED_CHECK_MS);
     double nearEnd = wheelsInches();
     double headingNearEnd = getInertialHeading();
