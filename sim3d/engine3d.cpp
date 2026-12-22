@@ -251,6 +251,9 @@ struct Claw {
   int held = -1;                         // piece index
   std::vector<int> riding;               // pieces resting in or on the held one
   double lost_ms = -1;                   // since when the held piece has touched neither arm
+  // Where the held piece was at lost_ms, as it left the arms: a let-go is only sure LET_GO_MS later, when the
+  // piece has already fallen (into a goal's bore, say), so it is reported from here
+  double lost_bottom = 0, lost_x = 0, lost_y = 0, lost_lift = 0;
 } claw;
 int32_t claw_port = -1, ratchet_port = -1;
 std::vector<int32_t> lift_ports;
@@ -306,7 +309,8 @@ double noNegZero(double v) { return std::fabs(v) < 0.005 ? 0.0 : v; }  // prints
 std::string fmt(double value) { char buf[32]; std::snprintf(buf, sizeof(buf), "%.2f", value); return buf; }
 std::string fmt3(double value) { char buf[32]; std::snprintf(buf, sizeof(buf), "%.3f", value); return buf; }
 std::string fmt4(double value) { char buf[32]; std::snprintf(buf, sizeof(buf), "%.4f", value); return buf; }
-std::string at() { char buf[32]; std::snprintf(buf, sizeof(buf), "%5.2f s", now_ms / 1000.0); return buf; }
+std::string at(double ms) { char buf[32]; std::snprintf(buf, sizeof(buf), "%5.2f s", ms / 1000.0); return buf; }
+std::string at() { return at(now_ms); }
 
 // The goal under a point, if any (within `reach` of its axis)
 int goalUnder(double x, double y, double reach) {
@@ -563,11 +567,10 @@ int arm_side_of_body(int b) {
 void releaseHeld(const char* why) {
   if (claw.held < 0) return;
   Piece& p = pieces[claw.held];
-  // Over a goal? How high above what's on it the claw let go
-  double bottom, top;
-  pieceEnds(p, bottom, top);
-  double px = d->xpos[3 * p.body], py = d->xpos[3 * p.body + 1];
-  std::string note = at() + "  let go of " + describe(p);
+  // Over a goal? How high above what's on it the claw let go: where the piece was as it left the arms (checkClaw()
+  // noted it then), so not after it has dropped
+  double bottom = claw.lost_bottom, px = claw.lost_x, py = claw.lost_y;
+  std::string note = at(claw.lost_ms) + "  let go of " + describe(p);
   for (int r : claw.riding) note += " (with " + describe(pieces[r]) + ")";
   int k = goalUnder(px, py, 4.0);
   if (k >= 0) {
@@ -578,7 +581,7 @@ void releaseHeld(const char* why) {
     note += " over the " + goals[k].name + ": " + fmt(off) + " in off its centre, bottom " + fmt(bottom) + " in up, the top of what's on it " + fmt(stack) + " in";
     note += bottom >= stack ? " (cleared by " + fmt(bottom - stack) + " in)" : " (" + fmt(stack - bottom) + " in too low)";
     // The lift height that would put the bottom 0.3 in above it
-    double need = liftHeight() + (stack + 0.3 - bottom);
+    double need = claw.lost_lift + (stack + 0.3 - bottom);
     note += "; " + fmt(need / LIFT_IN_PER_DEG) + " lift deg would clear it by 0.3 in";
   } else {
     note += " at (" + fmt(px) + ", " + fmt(py) + "), not over a goal";
@@ -636,7 +639,15 @@ void checkClaw() {
   }
   if (claw.held >= 0) {
     if (sides_touched[claw.held]) claw.lost_ms = -1;
-    else if (claw.lost_ms < 0) claw.lost_ms = now_ms;
+    else if (claw.lost_ms < 0) {
+      claw.lost_ms = now_ms;
+      const Piece& p = pieces[claw.held];
+      double top;
+      pieceEnds(p, claw.lost_bottom, top);
+      claw.lost_x = d->xpos[3 * p.body];
+      claw.lost_y = d->xpos[3 * p.body + 1];
+      claw.lost_lift = liftHeight();
+    }
     if (claw.lost_ms >= 0 && now_ms - claw.lost_ms >= LET_GO_MS) {
       const MotorState& cm = motors()[claw_port];
       releaseHeld(cm.mode == 1 && cm.command < 0 ? "claw opened" : "slipped out");

@@ -176,20 +176,52 @@ measure the ones that matter most. The ones marked **matters** change what the r
 ## What the runs showed (2026-12-22)
 
 All 12 routes, in two set-ups: as modelled, and with the 2D simulator's skid and the lift holding
-(`SIM3D_SIDE_MODEL=2d SIM3D_LIFT_IDLE=hold`). These rest on the estimates above. No route scored, in either.
+(`SIM3D_SIDE_MODEL=2d SIM3D_LIFT_IDLE=hold`). These rest on the estimates above. The 2D simulator has no pieces (its
+claw motor always reads 500 mA, so it never feels a grip, and its "Scored" means the claw got to the goal), so
+these runs are the first test of the grabs. The robot code is the same in both.
 1. **The claw takes the preload** in every route: it pulls it to 6.33 in ahead of the robot's centre, and the
    motor stalls.
-2. **The preload slides down in the claw.** A pin is widest in its middle (1.58 in radius) and narrow at its ends
-   (0.69 in). The claw takes it off the tiles by its lower part; when the lift rises and the robot drives, the pin
-   slides down through the rollers until they sit under its widest middle, where it hangs: about 1.8 in lower than
-   where it was taken. It is the shape that settles it there: the same with any claw drag from 0.08 to 0.2 N·m.
-   So at `LIFT_ALLIANCE_GOAL` (300 degrees, 3.9 in) the pin's bottom is 1.0 to 1.8 in below the alliance goal's
-   top when it is let go (3.8 in the Blue Right routes); the simulator says about 400 to 460 degrees would have
-   cleared it. **Check at practice:** lift a pin in the claw, drive, and see whether it slides down.
+2. **The preload at its goal.** As the lift rises the pin slides about 0.9 in down the claw and tilts about 18
+   degrees, so at `LIFT_ALLIANCE_GOAL` its tip is about level with the goal's rim as it leaves the claw (0.04 in
+   below it, measured in Red Left 4; the report's "bottom", the lowest point of a pin 1.6 in in radius, reads 0.07
+   to 1.18 in too low). Let go 0.31 in off the goal's middle, it drops in (the three Red Left routes); 0.6 to 2.6
+   in off, it falls off (the other nine). (Corrected: this README said 1 to 1.8 in too low before; that was measured
+   0.1 s after the pin left the claw, when it had already dropped into the goal.)
 3. **As modelled, the first bend slides wide** and the preload is let go 4.7 to 7.9 in from its goal's middle,
-   not over it; RW's position is 17 to 33 in off at its worst in each route. With the 2D skid it gets over the
-   goal: 0.2 to 1.8 in off its middle in nine routes, 3.9 in in the three Blue Right routes.
-4. **No flip ends with a toggle turned and seated.** As modelled, in 9 routes the flip rolls the toggle to blue
+   not over it; RW's position is 17 to 33 in off at its worst in each route.
+4. **After the preload, no planned piece is taken** in any route. A check of every grab found why:
+   - **The claw code thinks it has gripped before it gets there.** The grabs start the claw at the start of each
+     approach (`clawGrab()` in `grabLoosePiece` and `grabWallStack`, `src/auton/moves.cpp`), and `claw.cpp` counts
+     any current over `CLAW_SPIKE_MA` (900 mA) after the first 150 ms as a grip. The arms swing shut within about
+     0.2 s, and the empty claw, spinning against the arms' drag, draws about 1080 mA here. So every intake after
+     the preload (23 of 23) switched to `CLAW_GRIP_POWER` 160 to 230 ms after it started, the rollers stalled at
+     30 of 127, and the claw met the piece with its rollers stopped and pushed it. With a higher threshold, the
+     first off-centre touch still raises the current to 1500 to 1650 mA. On the bench (the robot driven straight
+     at a loose Cup+Pin at 45 in/s): taken at 0 of 7 offsets as the code is; at 5 of 7 (up to 1.2 in off the
+     claw's middle) with the switch to grip power turned off; at 7 of 7 when the claw starts 12 to 16 in before
+     the piece. The empty current here comes from the claw drag (0.1, chosen) and the 5.5 W motor's stall current
+     (1800 mA, ESTIMATE; VEX gives 2.5 A, which would make it higher). Whether the real claw reads over 900 mA
+     empty: run it empty at practice (`TODO.md`, section 3).
+   - **Wall stacks have a bare cup touching them on each side** (3.16 in apart along the wall; a cup is 3.15 in
+     across). At the grab the closed rollers overlap those cups, and the planned swing overlaps the near one by
+     0.24 in. On the bench the stack was taken 0 times in 93 with those cups there, and 3 of 3 with them removed.
+     Real cups may slide aside; `TODO.md` section 3 has the test.
+   - **The lift heights don't count what is on the goal.** A black goal starts with a yellow pin whose top is
+     9.10 in, but `LIFT_NEUTRAL_GOAL` (450) is lower than the alliance goal's second height (550); a Cup+Pin adds
+     6.69 in to a goal where `LIFT_PER_PIECE` adds 3.28 in (at 0.0131 in per degree). In Red Left 5 the claw ran
+     into a black goal's pin and held the robot up for about 2 s.
+   - **The robot rides up on goal bases.** In the CAD the front aligners' bottom is 0.02 in below the top of a
+     goal's base, so pressing into a goal the robot can ride up on it and spin its wheels for seconds; raised
+     0.05 in in the model, it doesn't. `scoreOnGoal` then resets RW's position to the goal's seat although the
+     robot isn't there, and the next moves start from a pose 5 to 29 in wrong. Whether the real robot rides up
+     on a goal base: unknown.
+   - **Time.** The routes run to 15 s here. With the hangs and contacts above removed, Red Left 5 finished at
+     14.91 s and Red Left 4 needed 0.1 to 0.7 s more. In the 2D simulator Red Solo AWP finishes with 0.17 s to
+     spare.
+   - With all of the above removed (the switch off, the cups beside the stack gone, the aligners raised), the
+     claw took the first wall stack in 1 of 2 runs and carried it to the goal. The rollers are rigid here; real
+     flex wheels squeeze and may hold better.
+5. **No flip ends with a toggle turned and seated.** As modelled, in 9 routes the flip rolls the toggle to blue
    and it falls back to yellow 0.2 to 0.4 s later; on the +x wall it is left lifted off its mounts. With the 2D
    skid none turns. On the bench (`mechtest flip`, robot pressed onto the wall) it depends on the flaps' stiffness
    and on which way they sweep, neither measured:
@@ -204,10 +236,21 @@ All 12 routes, in two set-ups: as modelled, and with the 2D simulator's skid and
    yet say whether a flip works; a real flip at practice can. One flip from yellow gives one colour on every wall,
    red or blue depending on which way the flaps sweep (`TOGGLE_FLIPS_RED` and `TOGGLE_FLIPS_BLUE` in
    `src/auton/moves.cpp`).
-5. **The lift sinks** 0.5 to 1.6 in during a route at 0 V.
+6. **The lift sinks** 0.5 to 1.6 in during a route at 0 V.
 
 Earlier (2026-12-21), with the claw by rule (a piece held where it was taken), the preload scored in all 12 with
-the 2D skid, its bottom 0.71 in above the goal. Point 2 is the difference.
+the 2D skid. The robot code hasn't changed since; the claw in the simulator has.
+
+Simulator problems found on 2026-12-22, not fixed yet:
+- `SIM3D_SIDE_MODEL=2d` pushes at the robot's centre of mass, 1.61 in behind the middle of its wheels, where the 2D
+  simulator's skid acts at the wheels. So a turn on the spot moves the robot 1.5 to 3 in that RW can't see, and
+  RW's error in that set-up comes out too large.
+- After a `setPose()` mid-route that is more than 6 in from the truth (a goal-seat reset while the robot hung),
+  both simulators re-anchor RW's frame, so "off by" reads too small (Red Left 4 with the 2D skid: 24.97 in shown,
+  33.3 in real).
+- "took" also counts a piece pushed ahead of the shut rollers while touching both (8.8 to 9.4 in ahead; a real
+  take is 6.0 to 6.3 in), so the summary's Took column can count pieces the claw never held.
+- The preload is a red/red pin; the game manual (v1.1, <SG5>) says red/yellow (blue/yellow for blue).
 
 To see one: `SIM3D_SIDE_MODEL=2d SIM3D_LIFT_IDLE=hold sh sim3d/run-sim3d.sh "Red Left 4" --start -62.61,-6.78,90`,
 then open `sim3d/out/Red-Left-4.html`.

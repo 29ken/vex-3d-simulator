@@ -127,13 +127,32 @@ picker.
 - [ ] **Where a held piece sits:** hold a Cup+Pin in the claw over a goal and
       measure from the robot's centre to the piece's centre. `CLAW_REACH` in
       `src/auton/auton.hpp` (6.25). Every score is off by whatever this is off by.
+- [ ] **The claw running empty:** hold the claw's intake with nothing in it for
+      2 s and read the claw motor's current (and speed). Over `CLAW_SPIKE_MA`
+      (900, `include/claw.hpp`) means the code says "gripped" on nothing and drops
+      the rollers to `CLAW_GRIP_POWER` before the piece arrives. The autons start
+      the claw at the start of each approach, so this decides every grab after the
+      preload. In the 3D simulator it reads about 1080 mA and no grab after the
+      preload works (`sim3d/README.md`, "What the runs showed", point 4).
+- [ ] **One auton grab of a loose Cup+Pin**, with `grabLoosePiece` as the routes
+      run it (the claw starts at the start of the approach): does the claw still
+      pull the piece in when it gets there, or are the arms shut and the rollers
+      stopped?
 - [ ] **Does a pin slide down in the claw?** Take a standing pin off the tiles,
       mark on the pin where the rollers touch it, raise the lift and drive a
-      little. In the 3D simulator the pin slides down until the low rollers sit
-      under its widest middle, about 1.8 in lower, and lands 1 to 1.8 in too low
-      on the alliance goal at `LIFT_ALLIANCE_GOAL` (`sim3d/README.md`, "What the
-      runs showed"). If the real one slides too, the lift heights need about 1.8 in
-      (140 degrees) more.
+      little. In the 3D simulator the pin slides about 0.9 in down and tilts about
+      18 degrees, so at `LIFT_ALLIANCE_GOAL` its tip is about level with the
+      alliance goal's rim when it is let go: it drops in only when the claw is
+      within about 0.3 in of the goal's middle. If the real one slides too, a
+      higher `LIFT_ALLIANCE_GOAL` gives more room.
+- [ ] **Letting go of a Cup+Pin:** grip one, lift it, open the claw over a goal.
+      Does it let go at once? In the one 3D run where the claw took a Cup+Pin,
+      the arms jammed on it at 14 and 11 degrees; the code took the stall as
+      "open" and the robot backed away with the piece.
+- [ ] **Lift heights over what is already on a goal:** a black goal starts with a
+      yellow pin (its top 9.1 in up), and a Cup+Pin on a goal adds about 6.7 in.
+      `LIFT_NEUTRAL_GOAL` (450) is lower now than the alliance goal's second height
+      (550), and `LIFT_PER_PIECE` adds the same for a pin or a Cup+Pin.
 - [ ] **For the 3D simulator, three quick measurements** (`sim3d/README.md`,
       "Estimates"): the claw arm's drag (hold the claw motor still and pull an arm
       round on its shaft with the luggage scale at a known distance: force x
@@ -147,7 +166,12 @@ picker.
       `GRAB_SPEED` in `src/auton/moves.cpp`. 30 costs Solo AWP about 0.1 s.
 - [ ] **A wall stack by hand:** robot 22 degrees off square, the tip of the
       brace nearest the wall touching it, the stack between the rollers. Do the
-      rollers take it? Does the cup beside it get in the way?
+      rollers take it? Does the cup beside it get in the way? A bare cup touches
+      each wall stack on both sides; in the 3D simulator the closed rollers hit
+      them and the stack is never taken with them there.
+- [ ] **Pressing into a goal:** does the robot ride up on the goal's base (the
+      front aligners clear it by nothing in the CAD)? In the 3D simulator it can,
+      and then sits on it with its wheels spinning.
 - [ ] **Match loading:** with a drive team member holding the loader up, drive in
       and take a piece.
 
