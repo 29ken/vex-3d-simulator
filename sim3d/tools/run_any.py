@@ -4,6 +4,8 @@
   sh sim3d/run-any.sh ROBOT "Auton Name" --start X,Y,HEADING [--code FOLDER] [the simulator's options]
   sh sim3d/run-any.sh ROBOT --check [--code FOLDER]     which port is which motor, and what to check; runs nothing
 
+ROBOT: one built from its CAD, or v4 for V4's hand-made model (sim3d/model).
+
 --code: a PROS project (default: this one). Its src/ and include/ are compiled for this computer with stand-ins for
 PROS's headers (sim/pros), as sim3d/run-sim3d.sh does for V4. With RW-Template its autons run by name; any other
 project runs autonomous(). Compiled files are kept (sim3d/build/any), so only what changed is compiled again."""
@@ -19,9 +21,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 if HERE not in sys.path:
     sys.path.insert(0, HERE)
 import auton_speed  # noqa: E402 (beside this file)
+import field  # noqa: E402
 ROOT = os.path.normpath(os.path.join(HERE, '..', '..'))
 ROBOTS = os.path.join(ROOT, 'sim3d', 'robots')
 BUILD = os.path.join(ROOT, 'sim3d', 'build', 'any')
+V4 = 'v4'                                               # the name of V4's hand-made model, which isn't in robots/
 
 
 def digest(*chunks):
@@ -142,7 +146,13 @@ def brain_only(errors):
     return '\nIt uses %s, a library that only comes built for the V5 brain: code that calls it can\'t run on this computer.' % m.group(1) if m else ''
 
 
+def is_v4(folder):
+    return os.path.abspath(folder) == field.MODEL
+
+
 def robot_folder(name):
+    if name == V4 or is_v4(name):
+        return field.MODEL
     folder = name if os.path.isdir(name) else os.path.join(ROBOTS, name)
     if not os.path.exists(os.path.join(folder, 'map.json')):
         have = sorted(d for d in os.listdir(ROBOTS) if os.path.exists(os.path.join(ROBOTS, d, 'map.json'))) if os.path.isdir(ROBOTS) else []
@@ -172,10 +182,11 @@ def connect(folder, code, program):
 
 
 def environment(folder, **more):
-    """The engine's settings for a robot: its folder, and the numbers measured on the real one (fixes.json)"""
+    """The engine's settings for a robot: its folder (with SIM3D_FIELD's changes to the field), and the numbers measured on the
+    real one (fixes.json), unless the command sets them itself"""
     path = os.path.join(folder, 'fixes.json')
     measured = (json.load(open(path)) if os.path.exists(path) else {}).get('measured') or {}
-    env = {**os.environ, 'SIM3D_MODEL_DIR': folder, **{MEASURED[k]: str(v) for k, v in measured.items() if k in MEASURED and v is not None}}
+    env = {**{MEASURED[k]: str(v) for k, v in measured.items() if k in MEASURED and v is not None}, **os.environ, 'SIM3D_MODEL_DIR': field.asked(folder)}
     env.update({k: str(v) for k, v in more.items()})
     return env
 
@@ -207,15 +218,19 @@ def main():
     check = '--check' in args
     args = [a for a in args if a != '--check']
     folder = robot_folder(args.pop(0))
-    program = build(code)
-    wiring = connect(folder, code, program)
-    show(json.load(open(os.path.join(folder, 'map.json'))), wiring)
+    program = build(code, v4=is_v4(folder))
+    if is_v4(folder):
+        if check:
+            sys.stdout.flush()
+            sys.exit(subprocess.run([program, '--list'], cwd=ROOT).returncode)
+    else:
+        show(json.load(open(os.path.join(folder, 'map.json'))), connect(folder, code, program))
     if check:
         return
     os.makedirs(os.path.join(ROOT, 'sim3d', 'out'), exist_ok=True)
     if '--out' not in args:
         name = next((a for i, a in enumerate(args) if not a.startswith('-') and (i == 0 or args[i - 1] not in ('--start', '--time', '--seed', '--viewer'))), 'auton')
-        args += ['--out', 'sim3d/out/%s-%s.html' % (os.path.basename(folder), re.sub(r'[^A-Za-z0-9]', '-', name))]
+        args += ['--out', 'sim3d/out/%s-%s.html' % (V4 if is_v4(folder) else os.path.basename(folder), re.sub(r'[^A-Za-z0-9]', '-', name))]
     env = environment(folder)
     sys.stdout.flush()
     sys.exit(subprocess.run([program, *args], cwd=ROOT, env=env).returncode)

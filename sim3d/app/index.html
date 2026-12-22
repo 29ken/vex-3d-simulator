@@ -55,10 +55,31 @@
   #drop { border: 2px dashed var(--line); border-radius: 12px; padding: 64px 20px; text-align: center; margin: 16px; }
   #drop.over, body.over #drop { border-color: var(--accent); }
   #drop h2 { font-size: 20px; margin: 0 0 6px; }
-  #job { margin: 12px 16px 0; }
+  /* In the corner, over the page: it comes and goes with every run and mustn't move what the hand is on */
+  #job { position: fixed; right: 16px; bottom: 16px; z-index: 5; width: min(520px, calc(100vw - 32px)); box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
+  #job-line { flex: 1 1 120px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bar { height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 8px; }
   .bar i { display: block; height: 100%; width: 30%; background: var(--accent); animation: go 1.4s ease-in-out infinite alternate; }
   @keyframes go { from { margin-left: 0; } to { margin-left: 70%; } }
+  /* The numbers: a slider and a box each */
+  .group > summary { margin-top: 10px; }
+  .number { display: grid; grid-template-columns: minmax(0, 1fr) 84px 24px; gap: 2px 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+  .number .name { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
+  .number .about { grid-column: 1 / -1; }
+  .number.changed .name strong { color: var(--accent); }
+  .number select { grid-column: 1 / 3; min-width: 0; }
+  .number input.num { width: 84px; text-align: right; }
+  .number button { padding: 2px 5px; line-height: 1.2; }
+  .tag { font-size: 11.5px; border: 1px solid currentColor; border-radius: 9px; padding: 0 7px; color: var(--warn); }
+  /* The field from above */
+  #field-svg { width: 100%; max-height: 74vh; display: block; touch-action: none; background: var(--bg); border-radius: 6px; }
+  #field-svg .thing { cursor: grab; }
+  #field-svg .thing:focus { outline: none; }
+  #field-svg .thing:focus-visible .hit, #field-svg .thing.picked .hit { stroke: var(--accent); stroke-width: 0.7; }
+  #field-svg .thing.clash .hit { stroke: var(--bad); stroke-width: 0.7; stroke-dasharray: 1.2 0.8; }
+  .replays { display: grid; } .replays iframe { grid-area: 1 / 1; } .replays iframe.coming { visibility: hidden; }
+  tr.shown td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+  #runs td, #runs th { font-size: 12.5px; vertical-align: top; padding-right: 10px; } #runs button { padding: 2px 8px; }
   @media (prefers-reduced-motion: reduce) { .bar i { animation: none; width: 100%; opacity: 0.5; } }
 </style>
 </head>
@@ -86,7 +107,7 @@
   <div class="left">
     <div class="card">
       <div class="row" style="margin-bottom:8px">
-        <button id="tab-robot" class="on">Robot</button><button id="tab-replay" disabled>Last run</button>
+        <button id="tab-robot" class="on">Robot</button><button id="tab-field">Field</button><button id="tab-replay" disabled>Run</button>
         <a id="replay-link" class="small" target="_blank" hidden>Open the run in its own tab</a>
         <span class="muted small" id="view-note" style="margin-left:auto"></span>
       </div>
@@ -95,12 +116,24 @@
         <div class="sliders" id="sliders"></div>
         <p class="muted small" style="margin:8px 0 0">Drag to turn, scroll to zoom. The sliders move each mechanism with everything that is geared, chained or strung to it.</p>
       </div>
-      <iframe id="replay" title="The run" hidden></iframe>
+      <div id="field-pane" hidden>
+        <svg id="field-svg" viewBox="-73 -73 146 146" role="group" aria-label="The field from above"></svg>
+        <div class="row" style="margin-top:10px">
+          <label class="field">Add <select id="add-kind"><option value="pin">a pin</option><option value="cup">a cup</option><option value="both">a cup with a pin in it</option><option value="block">a solid block (a parked robot)</option></select></label>
+          <button id="add-thing">Put it on the field</button>
+          <button id="field-reset">Field as it starts a match</button>
+        </div>
+        <div id="picked" class="row" style="margin-top:10px; min-height:34px"></div>
+        <p id="field-note" class="small warn" role="status" style="margin:6px 0 0"></p>
+        <p class="muted small" style="margin:6px 0 0">Drag things where you want them. On a goal they are set down on top. Arrow keys nudge what is picked by half an inch, Delete takes it off. Inches from the middle of the field.</p>
+      </div>
+      <div id="replays" class="replays" hidden></div>
+      <p id="no-run" class="muted" style="padding:80px 20px; text-align:center" hidden>No run yet. Pick an auton and press Run it.</p>
     </div>
   </div>
 
   <div class="right">
-    <section class="card">
+    <section class="card cad-only">
       <h2>1. Check the robot</h2>
       <div id="facts"></div>
       <h3>What to check</h3>
@@ -113,7 +146,7 @@
     </section>
 
     <section class="card">
-      <h2>2. Put in the code</h2>
+      <h2><span class="cad-only">2. </span>Put in the code</h2>
       <p class="muted small" style="margin:0 0 8px">The PROS project's folder: the one with src and include in it.</p>
       <div class="row"><input class="wide" id="code" aria-label="Code folder" spellcheck="false"><button id="check">Read the code</button></div>
       <div id="wiring" hidden>
@@ -125,7 +158,7 @@
     </section>
 
     <section class="card">
-      <h2>3. Run an auton</h2>
+      <h2><span class="cad-only">3. </span>Run an auton</h2>
       <div class="row">
         <label class="field">Auton <select id="auton"></select></label>
         <label class="field">Starts at <input id="start" size="18" placeholder="X, Y, HEADING" spellcheck="false"></label>
@@ -135,11 +168,30 @@
       <p class="muted small" style="margin:6px 0 8px">X and Y in inches from the middle of the field, heading in degrees (0 faces +Y, 90 faces +X). Speed: 0.5 drives the auton at half speed in the simulator only (the code needs an <code>AUTON_SPEED</code>); empty, it runs as the code has it. Seconds: empty is 15, longer when slowed.</p>
       <div class="row"><button class="main" id="run">Run it</button><button id="spread">How sure is it?</button></div>
       <p class="muted small" style="margin:6px 0 0">"How sure is it?" runs it 12 times with the numbers nobody has measured moved about, and says what comes out the same.</p>
-      <pre id="said" hidden style="margin-top:10px"></pre>
+      <details id="said-box" hidden><summary>What the last run said</summary><pre id="said" style="margin-top:8px"></pre></details>
     </section>
 
     <section class="card">
-      <h2>4. Make it match the real robot</h2>
+      <h2><span class="cad-only">4. </span>Change the numbers</h2>
+      <p class="muted small" style="margin:0 0 8px">Nobody has measured most of these. Slide, or type one in (the box takes more than the slider does). <span class="tag">matters</span> marks the ones that change what the routes do.</p>
+      <label class="field"><input type="checkbox" id="again" checked> Run it again when I change something</label>
+      <div class="row" style="margin-top:8px">
+        <button id="numbers-reset">All as they start</button>
+        <select id="sets" aria-label="Saved sets"></select><button id="set-save">Save as...</button><button id="set-drop" hidden>Delete this set</button>
+        <button id="command">Copy as a command</button>
+      </div>
+      <p id="numbers-note" class="small" role="status" style="margin:6px 0 0"></p>
+      <div id="numbers"></div>
+    </section>
+
+    <section class="card">
+      <h2>Runs</h2>
+      <p class="muted small" style="margin:0 0 6px">The last 12, newest first, to see what a change did.</p>
+      <div class="scroll"><table id="runs"><thead><tr><th>Run</th><th>Changed</th><th>Took</th><th>Halves on goals</th><th>Toggles</th><th>Position off</th><th></th></tr></thead><tbody></tbody></table></div>
+    </section>
+
+    <section class="card cad-only">
+      <h2>5. Make it match the real robot</h2>
       <p class="muted small" style="margin:0 0 8px">Put in the log of a real run of the same auton (run_NNN.csv from the SD card, or a CSV with the columns t, x, y, heading). The simulator runs it beside the log and works out the wheel grip that matches best. How far the lift rises per motor degree takes a ruler: put it in under step 1.</p>
       <div class="row"><button id="log-pick">Choose a log</button><span id="log-name" class="muted small">none chosen</span><input id="log" type="file" accept=".csv" hidden>
         <button id="compare" disabled>Compare</button><button id="fit" disabled>Compare and fit</button></div>
@@ -174,7 +226,7 @@ async function post(url, data) {
 // ---- One job at a time: what it is doing, and what came of it
 const WHAT = { build: 'Reading the CAD', check: 'Reading the code', run: 'Running the auton', spread: 'Running it many times', compare: 'Comparing with the real run' };
 function busy(on) {
-  for (const id of ['add', 'check', 'run', 'spread', 'log-pick']) $(id).disabled = on;
+  for (const id of ['add', 'check', 'run', 'spread', 'log-pick', 'pick']) $(id).disabled = on;
   for (const id of ['compare', 'fit']) $(id).disabled = on || !logName;
   $('rebuild').disabled = on || !$('rebuild').dataset.changed;
   $('save-wires').disabled = on || !$('save-wires').dataset.changed;
@@ -191,7 +243,6 @@ function failed(title, text) {
   showJob(title, '', 'failed');
   $('job-text').hidden = false;
   $('job-text').textContent = text;
-  $('job').scrollIntoView({ block: 'nearest' });
 }
 async function follow(started) {
   job = started;
@@ -201,7 +252,7 @@ async function follow(started) {
   try {
     while (now.state === 'working') {
       showJob(WHAT[now.what] || now.what, (lines.filter(l => l.trim()).pop() || '').trim() + '  ' + Math.round(now.seconds) + ' s', 'working');
-      await new Promise(r => setTimeout(r, 500));
+      await new Promise(r => setTimeout(r, now.what === 'run' ? 150 : 500));
       now = await get('/api/job?id=' + started.id + '&since=' + upto);
       lines.push(...now.lines);
       upto = now.upto;
@@ -222,7 +273,7 @@ $('job-close').onclick = () => { $('job').hidden = true; };
 async function list(show) {
   const d = await get('/api/robots');
   const pick = $('pick');
-  pick.replaceChildren(...d.robots.map(r => el('option', { value: r.name, textContent: r.name.replace(/_/g, ' ') })));
+  pick.replaceChildren(...d.robots.map(r => el('option', { value: r.name, textContent: r.name === 'v4' ? 'V4 (its own model)' : r.name.replace(/_/g, ' ') })));
   pick.hidden = d.robots.length === 0;
   $('drop').hidden = d.robots.length > 0;
   const name = show || (d.robots.find(r => r.name === location.hash.slice(1)) || d.robots[0] || {}).name;
@@ -233,14 +284,22 @@ async function open(name) {
   R = await get('/api/robot?name=' + encodeURIComponent(name));
   location.hash = name;
   $('main').hidden = false;
-  facts();
-  corrections();
+  for (const e of document.querySelectorAll('.cad-only')) e.hidden = R.v4;
+  $('tab-robot').hidden = R.v4;
+  if (!R.v4) { facts(); corrections(); }
   code();
-  pane('robot');
-  $('tab-replay').disabled = true;
-  $('replay-link').hidden = true;
-  $('said').hidden = $('compared').hidden = true;
-  await scene.load(name);
+  $('said-box').hidden = $('compared').hidden = true;
+  changes.open();
+  things.open();
+  $('replays').replaceChildren();
+  shown = null;
+  runs();
+  const last = R.app.runs[0];
+  $('tab-replay').disabled = !last && !R.v4;
+  $('no-run').hidden = true;
+  if (last) { $('auton').value = last.auton; startOf(); showRun(last); }
+  pane(R.v4 ? 'replay' : 'robot');
+  if (!R.v4) await scene.load(name);
 }
 async function addCad(file) {
   await go('Adding the robot', async () => {
@@ -354,14 +413,15 @@ function code() {
   wiring();
 }
 function autons() {
-  const names = R.wiring && R.wiring.says.autons.length ? R.wiring.says.autons : ['autonomous'];
+  const names = R.v4 ? R.app.autons || Object.keys(R.routes) : R.wiring && R.wiring.says.autons.length ? R.wiring.says.autons : ['autonomous'];
   const was = $('auton').value;
   $('auton').replaceChildren(...names.map(n => el('option', { value: n, textContent: n })));
   if (names.includes(was)) $('auton').value = was;
   startOf();
 }
 const startOf = () => { const n = $('auton').value; $('start').value = R.app.starts[n] || R.routes[n] || ''; };
-$('auton').onchange = startOf;
+$('auton').onchange = () => { startOf(); things.draw(); };
+$('start').oninput = () => things.draw();
 let motors = {};
 function wiring() {
   const w = R.wiring;
@@ -394,38 +454,392 @@ async function read(started) {
   const done = await follow(await started);
   if (!done) return;
   const fresh = await get('/api/robot?name=' + R.name);
-  Object.assign(R, { wiring: fresh.wiring, routes: fresh.routes, app: fresh.app, fixes: fresh.fixes });
+  Object.assign(R, { wiring: fresh.wiring, routes: fresh.routes, fixes: fresh.fixes });
+  Object.assign(R.app, { code: fresh.app.code, starts: fresh.app.starts, autons: fresh.app.autons });
   code();
 }
 $('check').onclick = () => go('Reading the code', () => read(post('/api/check', { robot: R.name, code: $('code').value })));
 $('save-wires').onclick = () => go('Changing the ports', () => read(post('/api/motors', { robot: R.name, code: $('code').value, motors })));
 
 // ---- 3. Runs
-const ask = () => ({ robot: R.name, code: $('code').value, auton: $('auton').value, start: $('start').value, time: $('time').value || null, speed: $('speed').value || null });
-$('run').onclick = () => go('Running it', async () => {
-  const done = await follow(await post('/api/run', ask()));
-  if (!done) return;
-  $('replay').src = done.page + '#embed=1';
-  $('replay-link').href = done.page;
-  $('tab-replay').disabled = false;
-  pane('replay');
-  $('said').hidden = false;
+const ask = () => ({ robot: R.name, code: $('code').value, auton: $('auton').value, start: $('start').value, time: $('time').value || null, speed: $('speed').value || null, settings: changes.now(), field: things.now() });
+async function runOnce(byItself) {
+  const asked = ask(), done = await follow(await post('/api/run', asked));
+  if (!done || done.run === undefined || asked.robot !== R.name) return;
+  R.app.runs = [done.run, ...R.app.runs].slice(0, 12);
+  R.app.starts[asked.auton] = asked.start;
+  $('said-box').hidden = false;
   $('said').textContent = done.text.trim();
-  R.app.starts[$('auton').value] = $('start').value;
-});
+  $('tab-replay').disabled = false;
+  showRun(done.run);
+  if (!(byItself && at === 'field')) pane('replay');       // (while the field is being changed, it stays in view)
+}
+$('run').onclick = () => go('Running it', () => runOnce(false));
+// Something was changed: run it again once the hand is still. A run already going is out of date, so it is stopped
+let waiting = 0;
+function again() {
+  clearTimeout(waiting);
+  if (!$('again').checked || !$('start').value) return;
+  waiting = setTimeout(async () => {
+    if (job && job.what !== 'run') return again();          // (reading the code, say: after it)
+    if (job) { await post('/api/stop', { id: job.id }).catch(() => {}); return again(); }
+    go('Running it', () => runOnce(true));
+  }, 450);
+}
 $('spread').onclick = () => go('Running it', async () => {
   const done = await follow(await post('/api/spread', ask()));
-  if (done) { $('said').hidden = false; $('said').textContent = done.text.trim(); }
+  if (done) { $('said-box').hidden = false; $('said-box').open = true; $('said').textContent = done.text.trim(); }
 });
+let at = 'robot', shown = null;                              // the pane in view; the run in the replay
 function pane(which) {
-  const run = which === 'replay';
-  $('robot-pane').hidden = run;
-  $('replay').hidden = !run;
-  $('replay-link').hidden = !run;
-  $('tab-robot').classList.toggle('on', !run);
-  $('tab-replay').classList.toggle('on', run);
-  if (!run) scene.draw();
+  at = which;
+  for (const p of ['robot', 'field']) $(p + '-pane').hidden = which !== p;
+  for (const p of ['robot', 'field', 'replay']) { $('tab-' + p).classList.toggle('on', which === p); $('tab-' + p).setAttribute('aria-pressed', which === p); }
+  $('replays').hidden = which !== 'replay' || !shown;
+  $('no-run').hidden = which !== 'replay' || !!shown;
+  $('replay-link').hidden = which !== 'replay' || !shown;
+  $('view-note').hidden = which !== 'robot';
+  if (which === 'robot') scene.draw();
 }
+$('tab-field').onclick = () => pane('field');
+
+// A run in the replay, at the moment and from the side the one before it was seen. The old one stays until the new is drawn
+function showRun(run) {
+  shown = run;
+  const box = $('replays'), page = '/out/' + run.file, old = [...box.children];
+  const frame = el('iframe', { title: 'The run', className: 'coming', src: page + '#embed=1' });
+  const wait = setInterval(() => {
+    if (!frame.isConnected) return clearInterval(wait);
+    const next = frame.contentWindow && frame.contentWindow.SIM_VIEW;
+    if (!next || frame.contentDocument.readyState !== 'complete' || box.hidden) return;   // (not in view: it has no size to draw in)
+    clearInterval(wait);
+    const before = old.map(f => f.contentWindow && f.contentWindow.SIM_VIEW).filter(Boolean).pop();
+    if (before && old.at(-1).dataset.auton === run.auton) next.set(before.get());
+    frame.className = '';
+    old.forEach(f => f.remove());
+  }, 60);
+  frame.dataset.auton = run.auton;
+  old.filter(f => f.className === 'coming').forEach(f => f.remove());
+  box.append(frame);
+  $('replay-link').href = page;
+  runs();
+}
+const label = k => (R.settings.find(s => s.name === k) || { label: k }).label;
+const shownAs = (k, v) => { const s = R.settings.find(x => x.name === k); return s && s.choices ? (s.choices.find(c => c[0] === v) || ['', v])[1] : v + (s && s.unit ? ' ' + s.unit : ''); };
+const fieldWords = f => !f ? [] : [[f.add.length, 'added'], [Object.keys(f.move).length, 'moved'], [f.remove.length, 'taken off']].filter(x => x[0]).map(([n, w]) => n + ' ' + w);
+function runs() {
+  $('runs').tBodies[0].replaceChildren(...R.app.runs.map(r => {
+    const c = r.came, what = Object.entries(r.settings).map(([k, v]) => label(k) + ': ' + shownAs(k, v)), f = fieldWords(r.field);
+    if (f.length) what.push('Field: ' + f.join(', '));
+    if (r.speed) what.push('Speed ' + r.speed);
+    if (r.time) what.push('Stopped at ' + r.time + ' s');
+    const open = el('button', { textContent: 'Watch' }), use = el('button', { textContent: 'Use its changes' });
+    open.onclick = () => { showRun(r); pane('replay'); };
+    use.onclick = () => { changes.put(r.settings); things.put(r.field); $('auton').value = r.auton; $('start').value = r.start; $('speed').value = r.speed || ''; $('time').value = r.time || ''; things.draw(); again(); };
+    const tr = el('tr', { className: r === shown ? 'shown' : '' },
+      el('td', {}, el('div', { textContent: r.auton }), el('div', { className: 'muted', textContent: new Date(r.when * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' }) })),
+      el('td', {}, ...(what.length ? what : ['nothing']).map(t => el('div', { textContent: t }))),
+      el('td', { textContent: c.took }),
+      el('td', { textContent: Object.entries(c.halves).map(([k, n]) => n + ' ' + k).join(', ') || 'none' }),
+      el('td', { textContent: c.toggles.map(([w, up, seated]) => w.replace(' wall', '') + ' ' + up + (seated ? '' : ' (not seated)')).join(', ') || 'none turned' }),
+      el('td', { textContent: c.off === null ? 'not known' : c.off.toFixed(1) + ' in at ' + c.off_at.toFixed(1) + ' s' }),
+      el('td', {}, el('div', { className: 'row' }, open, use)));
+    return tr;
+  }));
+}
+
+// Keeps what was changed, for the next time the app is opened
+let keeping = 0;
+function keepIt(what) {
+  clearTimeout(keeping);
+  const name = R.name;
+  Object.assign(keepIt.what = keepIt.what || {}, what);
+  keeping = setTimeout(() => { const w = keepIt.what; keepIt.what = null; post('/api/keep', { robot: name, ...w }).catch(e => { $('numbers-note').textContent = e.message; }); }, 300);
+}
+
+// ---- The numbers: each a slider and a box
+const changes = (() => {
+  let now = {}, rows = {};
+  const count = () => {
+    for (const g of document.querySelectorAll('#numbers .group')) {
+      const n = R.settings.filter(s => s.group === g.dataset.group && s.name in now).length;
+      g.querySelector('.count').textContent = n ? '  ' + n + ' changed' : '';
+    }
+  };
+  function set(s, v, run = true) {
+    if (v === s.value) delete now[s.name]; else now[s.name] = v;
+    rows[s.name].show();
+    count();
+    if (run) { $('sets').value = ''; $('set-drop').hidden = true; keepIt({ settings: now }); again(); }
+  }
+  function row(s) {
+    const box = el('div', { className: 'number' });
+    const back = el('button', { textContent: '\u21ba', title: 'Back to ' + shownAs(s.name, s.value) });
+    back.setAttribute('aria-label', s.label + ': back to ' + shownAs(s.name, s.value));
+    back.onclick = () => { set(s, s.value); };
+    const name = el('div', { className: 'name' }, el('strong', { textContent: s.label }));
+    if (s.unit) name.append(el('span', { className: 'muted small', textContent: s.unit }));
+    if (s.matters) name.append(el('span', { className: 'tag', textContent: 'matters' }));
+    const value = () => s.name in now ? now[s.name] : s.value;
+    const words = [s.from && 'From: ' + s.from + '.', s.measure && 'To measure: ' + s.measure + '.'].filter(Boolean).join(' ');
+    const note = el('div', { className: 'about muted small', textContent: words });
+    let show;
+    if (s.choices) {
+      const pick = el('select', {}, ...s.choices.map(([v, t]) => el('option', { value: v, textContent: t })));
+      pick.setAttribute('aria-label', s.label);
+      pick.onchange = () => set(s, pick.value);
+      box.append(name, pick, back, note);
+      show = () => { pick.value = value(); };
+    } else {
+      const slide = el('input', { type: 'range', min: s.min, max: s.max, step: 'any' }), type = el('input', { type: 'number', step: 'any', className: 'num' });
+      slide.setAttribute('aria-label', s.label + ', slider');
+      type.setAttribute('aria-label', s.label);
+      const places = Math.max(0, -Math.floor(Math.log10(s.step) + 1e-9));
+      const step = () => +(Math.round(slide.value / s.step) * s.step).toFixed(places);
+      slide.oninput = () => { type.value = step(); box.classList.add('changed'); };          // while it moves, only the box follows
+      slide.onchange = () => set(s, step());
+      slide.onkeydown = e => {
+        const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+        if (!d) return;
+        e.preventDefault();
+        set(s, Math.min(s.max, Math.max(s.min, +(value() + d * s.step).toFixed(places + 3))));
+      };
+      type.onchange = () => {
+        const v = parseFloat(type.value), good = isFinite(v) && v >= s.least && v <= s.most;
+        note.textContent = good ? words : 'It takes a number from ' + s.least + ' to ' + s.most + '.';
+        note.classList.toggle('bad', !good);
+        if (good) set(s, v);
+      };
+      box.append(name, slide, type, back, note);
+      show = () => {
+        const v = value();
+        slide.min = Math.min(s.min, v); slide.max = Math.max(s.max, v);                       // a typed number past its end stretches it
+        slide.value = v; type.value = v;
+        note.textContent = words; note.classList.remove('bad');
+      };
+    }
+    rows[s.name] = { show: () => { show(); box.classList.toggle('changed', s.name in now); back.style.visibility = s.name in now ? '' : 'hidden'; } };
+    rows[s.name].show();
+    return box;
+  }
+  const fits = given => Object.fromEntries(Object.entries(given || {}).filter(([k, v]) => { const s = R.settings.find(x => x.name === k); return s && v !== s.value; }));
+  function sets(picked = '') {
+    const all = Object.keys(R.app.sets || {}).sort();
+    $('sets').replaceChildren(el('option', { value: '', textContent: all.length ? 'Saved sets' : 'No saved sets' }), ...all.map(n => el('option', { value: n, textContent: n })));
+    $('sets').value = picked;
+    $('sets').disabled = !all.length;
+    $('set-drop').hidden = !picked;
+  }
+  function put(given, run = false) {
+    now = fits(given);
+    for (const s of R.settings) rows[s.name].show();
+    count();
+    keepIt({ settings: now });
+    if (run) again();
+  }
+  $('numbers-reset').onclick = () => { sets(); put({}, true); };
+  $('sets').onchange = () => { const s = R.app.sets[$('sets').value]; $('set-drop').hidden = !s; if (s) { put(s.settings); things.put(s.field); again(); } };
+  $('set-save').onclick = () => {
+    const name = (prompt('Keep these numbers and this field as:', $('sets').value) || '').trim().slice(0, 60);
+    if (!name) return;
+    R.app.sets = { ...R.app.sets, [name]: { settings: { ...now }, field: things.now() } };
+    keepIt({ sets: R.app.sets });
+    sets(name);
+  };
+  $('set-drop').onclick = () => { const { [$('sets').value]: gone, ...rest } = R.app.sets; R.app.sets = rest; keepIt({ sets: rest }); sets(); };
+  $('command').onclick = async () => {
+    const q = t => /^[\w.,\/-]+$/.test(t) ? t : "'" + String(t).replace(/'/g, "'\\''") + "'", a = ask();
+    const env = Object.entries(now).map(([k, v]) => k + '=' + q(String(v)));
+    if (a.speed) env.push('SIM3D_AUTON_SPEED=' + a.speed);
+    if (fieldWords(a.field).length) env.push('SIM3D_FIELD=sim3d/robots/' + R.name + '/field.json');
+    const line = [...env, 'sh sim3d/run-any.sh', R.name, q(a.auton), '--start', q(a.start.replace(/\s/g, '')), ...(a.time ? ['--time', a.time] : []), '--code', q(a.code)].join(' ');
+    let copied = true;
+    try { await navigator.clipboard.writeText(line); } catch (e) { copied = false; }
+    $('numbers-note').textContent = (copied ? 'Copied: ' : 'Copy this: ') + line;
+  };
+  return {
+    now: () => ({ ...now }), put,
+    open() {
+      now = fits(R.app.settings);
+      rows = {};
+      const groups = [...new Set(R.settings.map(s => s.group))];
+      $('numbers').replaceChildren(...groups.map(g => {
+        const d = el('details', { className: 'group', open: ['Driving', 'Lift', 'Claw'].includes(g) || R.settings.some(s => s.group === g && s.name in now) },
+          el('summary', {}, g, el('span', { className: 'count small', style: 'color:var(--accent)' })), ...R.settings.filter(s => s.group === g).map(row));
+        d.dataset.group = g;
+        return d;
+      }));
+      count();
+      sets();
+      $('numbers-note').textContent = '';
+    },
+  };
+})();
+
+// ---- What is on the field, from above
+const things = (() => {
+  const svg = $('field-svg'), HIGH = { pin: 6.5, cup: 6.48 }, PIN_IN_CUP = 3.33;
+  const FILL = { red: '#d03a3a', blue: '#2f6fd6', yellow: '#e3b820', gray: '#8a909b', clear: '#c9ced6' };
+  const s = (tag, attrs = {}, ...kids) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const k in attrs) e.setAttribute(k, attrs[k]); e.append(...kids); return e; };
+  const none = () => ({ remove: [], move: {}, add: [] });
+  let F = none(), picked = null, piles = [];
+  const start = () => { const m = $('start').value.split(',').map(Number); return m.length === 3 && m.every(isFinite) && $('start').value.trim() ? m : null; };
+  // Everything on it now; id: a piece's name, or its number in F.add
+  function all() {
+    const base = R.pieces.filter(p => !F.remove.includes(p.name)).map(p => { const m = F.move[p.name]; return { ...p, id: p.name, ...(m ? { x: m[0], y: m[1], bottom: p.bottom + (m[2] || 0) } : {}) }; });
+    return [...base, ...F.add.map((a, i) => ({ ...a, id: i, colours: a.colours || (a.up === 'gray' ? ['clear', 'gray'] : ['gray', 'clear']) }))];
+  }
+  function pile() {                                      // things standing in or on each other move together
+    piles = [];
+    for (const t of all()) {
+      const p = t.kind !== 'block' && !t.lying && piles.find(q => !q.block && !q.lying && Math.hypot(q.x - t.x, q.y - t.y) < 0.2);
+      if (p) p.of.push(t); else piles.push({ x: t.x, y: t.y, block: t.kind === 'block', lying: t.lying, of: [t] });
+    }
+    for (const p of piles) { p.of.sort((a, b) => a.bottom - b.bottom); p.low = p.of[0].bottom; p.high = Math.max(...p.of.map(t => t.bottom + (t.lying ? 3.2 : t.kind === 'block' ? t.size[2] : HIGH[t.kind]))); p.key = p.of.map(t => t.id).join(' '); }
+  }
+  const inside = (x, y, bx, by, turn, w, l, room) => {   // a point near a box: its middle, turn (clockwise), half sizes
+    const a = turn * Math.PI / 180, dx = x - bx, dy = y - by, u = dx * Math.cos(a) - dy * Math.sin(a), v = dx * Math.sin(a) + dy * Math.cos(a);
+    return Math.hypot(Math.max(0, Math.abs(u) - w), Math.max(0, Math.abs(v) - l)) < room;
+  };
+  function clashes() {
+    const bad = new Map(), say = (p, why) => bad.set(p, why), r = start();
+    const mine = p => p.of.some(t => typeof t.id === 'number' || t.id in F.move);
+    piles.forEach((p, i) => {
+      if (!mine(p)) return;                              // (a match's own pieces are where they belong)
+      if (r && (p.block ? Math.hypot(p.x - r[0], p.y - r[1]) < 6 + Math.min(p.of[0].size[0], p.of[0].size[1]) / 2 : inside(p.x, p.y, r[0], r[1], r[2], 6.1, 7.4, 1.5)) && p.low < 15) say(p, 'It is where the robot starts.');
+      piles.forEach((q, j) => {
+        if (i === j || p.low > q.high - 0.1 || q.low > p.high - 0.1) return;
+        const b = p.block ? p : q.block ? q : null, o = b === p ? q : p;
+        if (b ? inside(o.x, o.y, b.x, b.y, b.of[0].turn || 0, b.of[0].size[0] / 2, b.of[0].size[1] / 2, 1.5) : Math.hypot(p.x - q.x, p.y - q.y) < 3) say(p, 'It overlaps something: they will jump apart when the run starts.');
+      });
+      if (!p.of.some(t => t.kind === 'block') && p.low < R.goals[0].top) for (const g of R.goals) if (Math.hypot(p.x - g.x, p.y - g.y) < 3.2 && p.low < g.top - 3.2) say(p, 'It is inside a goal: they will jump apart when the run starts.');
+    });
+    return bad;
+  }
+  function draw() {
+    if (!R) return;
+    pile();
+    const bad = clashes(), hadFocus = svg.contains(document.activeElement);
+    svg.replaceChildren(s('rect', { x: -70.2, y: -70.2, width: 140.4, height: 140.4, fill: css('--panel'), stroke: css('--muted'), 'stroke-width': 0.8 }));
+    for (let i = -2; i <= 2; i++) svg.append(s('path', { d: 'M' + i * 23.4 + ' -70.2V70.2M-70.2 ' + i * 23.4 + 'H70.2', stroke: css('--line'), 'stroke-width': 0.3 }));
+    for (const [x, y, w, h] of [[-72, -12.9, 1.8, 25.8], [70.2, -12.9, 1.8, 25.8], [-12.9, -72, 25.8, 1.8], [-12.9, 70.2, 25.8, 1.8]]) svg.append(s('rect', { x, y, width: w, height: h, fill: FILL.yellow }));
+    for (const g of R.goals) svg.append(s('circle', { cx: g.x, cy: -g.y, r: 3.4, fill: 'none', stroke: g.name.startsWith('red') ? FILL.red : g.name.startsWith('blue') ? FILL.blue : css('--text'), 'stroke-width': 1 }));
+    const r = start();
+    if (r) svg.append(s('g', { transform: 'translate(' + r[0] + ' ' + -r[1] + ') rotate(' + r[2] + ')', opacity: 0.8 }, s('rect', { x: -6.1, y: -7.1, width: 12.2, height: 14.8, rx: 1, fill: css('--accent'), 'fill-opacity': 0.25, stroke: css('--accent'), 'stroke-width': 0.5 }), s('path', { d: 'M-2.5 -3L0 -6L2.5 -3', fill: 'none', stroke: css('--accent'), 'stroke-width': 0.9 })));
+    for (const p of piles) {
+      const g = s('g', { class: 'thing' + (p.key === picked ? ' picked' : '') + (bad.has(p) ? ' clash' : ''), transform: 'translate(' + p.x + ' ' + -p.y + ')', tabindex: 0, role: 'button', 'aria-label': words(p) + ' at ' + p.x.toFixed(1) + ', ' + p.y.toFixed(1) });
+      for (const t of p.of) {
+        if (t.kind === 'block') g.append(s('rect', { class: 'hit', x: -t.size[0] / 2, y: -t.size[1] / 2, width: t.size[0], height: t.size[1], transform: 'rotate(' + (t.turn || 0) + ')', fill: css('--muted'), 'fill-opacity': 0.6, stroke: css('--text'), 'stroke-width': 0.3 }));
+        else if (t.lying) {
+          const [ax, ay] = t.axis, half = (k, c) => s('path', { d: 'M0 0L' + 2.2 * k * ax + ' ' + -2.2 * k * ay, stroke: FILL[c], 'stroke-width': 2, 'stroke-linecap': 'round' });
+          g.append(s('circle', { class: 'hit', r: 3, fill: 'transparent' }), half(-1, t.colours[0]), half(1, t.colours[1]));
+        } else if (t.kind === 'cup') g.append(s('circle', { class: 'hit', r: 1.6, fill: FILL[t.colours[1]], stroke: '#5c626d', 'stroke-width': 0.3 }));
+        else g.append(s('circle', { class: 'hit', r: p.of.length > 1 ? 1.15 : 1.5, fill: FILL[t.colours[1]], stroke: FILL[t.colours[0]], 'stroke-width': 0.5 }));
+      }
+      g.dataset.key = p.key;
+      svg.append(g);
+    }
+    if (hadFocus && picked !== null) { const e = [...svg.querySelectorAll('.thing')].find(x => x.dataset.key === picked); if (e) e.focus({ preventScroll: true }); }
+    $('field-note').textContent = [...new Set(bad.values())].join(' ');
+    panel();
+  }
+  const one = t => t.kind === 'block' ? 'block' : t.kind === 'cup' ? 'cup' : t.colours[0] === t.colours[1] ? t.colours[0] + ' pin' : t.colours[1] + '/' + t.colours[0] + ' pin';
+  const words = p => p.of.map(one).join(' with a ');
+  const round = v => +v.toFixed(3), hold = v => Math.min(70, Math.max(-70, v));
+  function place(p, x, y, low = p.low) {                 // moves a pile: its middle, and how high its lowest thing's bottom is
+    x = round(hold(x)); y = round(hold(y));
+    for (const t of p.of) {
+      const bottom = round(Math.max(0, t.bottom + low - p.low));
+      if (typeof t.id === 'number') Object.assign(F.add[t.id], { x, y, bottom });
+      else {
+        const was = R.pieces.find(q => q.name === t.id), up = round(bottom - was.bottom);
+        if (Math.hypot(was.x - x, was.y - y) < 0.01 && !up) delete F.move[t.id]; else F.move[t.id] = [x, y, up];
+      }
+    }
+  }
+  function drop(p) {                                     // let go of: on a goal it goes on top of what is there, elsewhere onto the tiles
+    const g = !p.block && !p.lying && R.goals.find(q => Math.hypot(q.x - p.x, q.y - p.y) < 3.2);
+    if (g) place(p, g.x, g.y, Math.max(g.top, ...piles.filter(q => q !== p && Math.hypot(q.x - g.x, q.y - g.y) < 1).map(q => q.high)) + 0.05);
+    else place(p, p.x, p.y, 0);
+  }
+  function take(ids) {
+    for (const id of ids.filter(i => typeof i === 'string')) { F.remove.push(id); delete F.move[id]; }
+    F.add = F.add.filter((_, i) => !ids.includes(i));
+    picked = null;
+  }
+  const done = () => { draw(); keepIt({ field: now() }); $('sets').value = ''; $('set-drop').hidden = true; again(); };
+  const now = () => JSON.parse(JSON.stringify(F));
+  let made = '';                                         // what the panel shows, so typing in it isn't cut off
+  function panel() {
+    const p = piles.find(q => q.key === picked), box = $('picked');
+    if (!p) { made = ''; return box.replaceChildren(el('span', { className: 'muted small', textContent: 'Nothing picked.' })); }
+    const sign = p.key + JSON.stringify(p.of.map(t => [t.colours, t.up, t.size, t.turn])) + [p.x, p.y, p.low];
+    if (sign === made) return;
+    made = sign;
+    const num = (text, v, lo, hi, set) => {
+      const i = el('input', { type: 'number', step: 'any', className: 'num', value: round(v) });
+      i.onchange = () => { const n = parseFloat(i.value); if (isFinite(n)) { set(Math.min(hi, Math.max(lo, n))); done(); } else i.value = round(v); };
+      return el('label', { className: 'field' }, text, i);
+    };
+    const kids = [el('strong', { textContent: words(p) }), num('X', p.x, -70, 70, v => place(p, v, p.y)), num('Y', p.y, -70, 70, v => place(p, p.x, v)), num('Bottom up', p.low, 0, 60, v => place(p, p.x, p.y, v))];
+    for (const t of p.of.filter(t => typeof t.id === 'number')) {
+      const a = F.add[t.id], choose = (text, list, v, set) => { const c = el('select', {}, ...list.map(o => el('option', { value: o, textContent: o }))); c.value = v; c.onchange = () => { set(c.value); done(); }; return el('label', { className: 'field' }, text, c); };
+      if (t.kind === 'pin') kids.push(...['Lower half', 'Upper half'].map((n, i) => choose(n, ['red', 'blue', 'yellow'], a.colours[i], v => { a.colours[i] = v; })));
+      if (t.kind === 'cup') kids.push(choose('Half on top', ['clear', 'gray'], a.up, v => { a.up = v; }));
+      if (t.kind === 'block') kids.push(...['Width', 'Length', 'Height'].map((n, i) => num(n, a.size[i], 0.5, 72, v => { a.size[i] = v; })), num('Turned', a.turn, -360, 360, v => { a.turn = v; }));
+    }
+    for (const t of p.of) { const b = el('button', { textContent: p.of.length > 1 ? 'Take off the ' + one(t) : 'Take it off' }); b.onclick = () => { take([t.id]); done(); }; kids.push(b); }
+    box.replaceChildren(...kids);
+  }
+  const spot = e => { const m = svg.getScreenCTM().inverse(), q = new DOMPoint(e.clientX, e.clientY).matrixTransform(m); return [q.x, -q.y]; };
+  let drag = null;
+  const find = key => piles.find(p => p.key === key);
+  svg.onpointerdown = e => {
+    const g = e.target.closest('.thing');
+    picked = g ? g.dataset.key : null;
+    if (g) { const p = find(picked), [x, y] = spot(e); drag = { dx: p.x - x, dy: p.y - y, x: p.x, y: p.y, moved: false }; svg.setPointerCapture(e.pointerId); e.preventDefault(); }
+    draw();
+    const f = g && [...svg.querySelectorAll('.thing')].find(x => x.dataset.key === picked);
+    if (f) f.focus({ preventScroll: true });
+  };
+  svg.onpointermove = e => {
+    if (!drag) return;
+    const [x, y] = spot(e), p = find(picked);
+    if (!drag.moved && Math.hypot(x + drag.dx - drag.x, y + drag.dy - drag.y) < 0.4) return;
+    drag.moved = true;
+    place(p, x + drag.dx, y + drag.dy);
+    draw();
+  };
+  svg.onpointerup = svg.onpointercancel = () => { if (drag && drag.moved) { drop(find(picked)); done(); } drag = null; };
+  svg.addEventListener('focusin', e => { const g = e.target.closest('.thing'); if (g && g.dataset.key !== picked && !drag) { picked = g.dataset.key; draw(); } });
+  svg.onkeydown = e => {
+    const p = find(picked), d = { ArrowLeft: [-0.5, 0], ArrowRight: [0.5, 0], ArrowUp: [0, 0.5], ArrowDown: [0, -0.5] }[e.key];
+    if (!p) return;
+    if (d) { place(p, p.x + d[0], p.y + d[1]); e.preventDefault(); done(); }
+    if (e.key === 'Delete' || e.key === 'Backspace') { take(p.of.map(t => t.id)); e.preventDefault(); done(); }
+  };
+  $('add-thing').onclick = () => {
+    const kind = $('add-kind').value;
+    if (F.add.length + (kind === 'both' ? 2 : 1) > 40) { $('field-note').textContent = 'That is as many as can be added (40).'; return; }
+    // The first free spot, from the middle of the near side
+    pile();
+    const room = kind === 'block' ? 12 : 3.4, r = start();
+    let x = 0, y = -12;
+    for (let i = 0; i < 400; i++) {
+      x = [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5][i % 11] * 5; y = -12 - Math.floor(i / 11) * 4;
+      if (y > -66 && !piles.some(p => Math.hypot(p.x - x, p.y - y) < room + (p.block ? 10 : 0)) && !R.goals.some(g => Math.hypot(g.x - x, g.y - y) < room + 3.5) && !(r && Math.hypot(r[0] - x, r[1] - y) < room + 10)) break;
+    }
+    if (kind === 'cup' || kind === 'both') F.add.push({ kind: 'cup', up: 'clear', x, y, bottom: 0 });
+    if (kind === 'pin' || kind === 'both') F.add.push({ kind: 'pin', colours: ['yellow', 'yellow'], x, y, bottom: kind === 'both' ? PIN_IN_CUP : 0 });
+    if (kind === 'block') F.add.push({ kind: 'block', size: [15, 15, 12], turn: 0, x, y, bottom: 0 });
+    pile();
+    picked = piles.find(p => p.of.some(t => t.id === F.add.length - 1)).key;
+    done();
+  };
+  $('field-reset').onclick = () => { F = none(); picked = null; done(); };
+  const put = f => { F = { ...none(), ...JSON.parse(JSON.stringify(f || {})) }; for (const a of F.add) { if (a.kind === 'pin') a.colours = a.colours || ['yellow', 'yellow']; if (a.kind === 'cup') a.up = a.up || 'clear'; } picked = null; };
+  return { now, draw, put: f => { put(f); draw(); keepIt({ field: now() }); }, open: () => { put(R.app.field); draw(); } };
+})();
 $('tab-robot').onclick = () => pane('robot');
 $('tab-replay').onclick = () => pane('replay');
 
@@ -445,6 +859,7 @@ const compare = fit => go('Comparing', async () => {
   $('compared').textContent = done.text.trim();
   R.fixes = done.fixes;
   corrections();
+  if (fit) { R.settings = (await get('/api/robot?name=' + R.name)).settings; R.app.settings = changes.now(); changes.open(); }
 });
 $('compare').onclick = () => compare(false);
 $('fit').onclick = () => compare(true);

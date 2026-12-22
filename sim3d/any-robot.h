@@ -441,7 +441,7 @@ void placePreloadAny(Piece& p) {
 void setupAny() {
   loadWiring(model_dir + "/wiring.txt");
   // SIM3D_BEND: how stiff the rubber parts that bend are, times build_any.py's estimate
-  double bend = envOr("SIM3D_BEND", 1);
+  double bend = setting("SIM3D_BEND", 1);
   for (int j = 0; j < m->njnt; j++) if (m->jnt_stiffness[j] > 0 && m->body_rootid[m->jnt_bodyid[j]] == robot_body && !wheelSlice(m->jnt_bodyid[j])) m->jnt_stiffness[j] *= bend;
   // Drive motors nobody wired: the code's left and right ports in order
   for (int side = 0; side < 2; side++) {

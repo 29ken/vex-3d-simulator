@@ -11,8 +11,9 @@
 #     SIM3D_SIDE_MODEL=2d            sideways, the 2D simulator's small skid instead of the omni rollers' drag
 #     SIM3D_LIFT_IDLE=hold           the lift holds its height at 0 V instead of sinking
 #     SIM3D_PRELOAD=none             start with nothing in the claw (default: a pin, the alliance's colour)
+#     SIM3D_FIELD=FILE.json          pieces added, moved or taken off, and blocks (sim3d/tools/field.py)
 #     SIM3D_TRACE=100                print the robot's state every 100 ms (for checking the simulator)
-# More in sim3d/README.md.
+# Every number, with what it means: sim3d/settings.json; with sliders: sh sim3d/app.sh. More in sim3d/README.md.
 # First time: sh sim3d/setup.sh (downloads MuJoCo and three.js).
 set -e
 cd "$(dirname "$0")/.."
@@ -44,4 +45,9 @@ MUJOCO="$(pwd)/sim3d/.deps/mujoco"
 "$CXX" -std=gnu++20 -O2 -w $CXXFLAGS $SPEED_FLAGS -DRW_SIM_PROS -I sim3d/build/include -I sim3d/build/include/rw -I sim3d/build/pros -I sim/pros -I sim \
   -I "$MUJOCO/include" $SOURCES sim/rw/*.cpp sim3d/engine3d.cpp sim/sim-main.cpp \
   -L "$MUJOCO/lib" -lmujoco -Wl,-rpath,"$MUJOCO/lib" -o sim3d/build/rw-sim3d -pthread
+# What is on the field, changed (sim3d/tools/field.py)
+if [ -n "$SIM3D_FIELD" ]; then
+  SIM3D_MODEL_DIR=$(python3 -I sim3d/tools/field.py "${SIM3D_MODEL_DIR:-sim3d/model}" "$SIM3D_FIELD")
+  export SIM3D_MODEL_DIR
+fi
 sim3d/build/rw-sim3d "$@"

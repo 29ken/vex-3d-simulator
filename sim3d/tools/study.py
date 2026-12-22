@@ -83,7 +83,7 @@ def read_log(path):
 def simulate(program, folder, args, numbers, seed=None, own_log=True):
     """One run. -> {'text', 'samples', 'log': the robot's own log of it, or None}"""
     with tempfile.TemporaryDirectory(prefix='sim3d-') as tmp:
-        env = run_any.environment(folder, SIM3D_SAMPLES=os.path.join(tmp, 's.csv'), **{run_any.MEASURED[k]: '%.5g' % v for k, v in numbers.items()})
+        env = run_any.environment(folder, SIM3D_SAMPLES=os.path.join(tmp, 's.csv'), **{run_any.MEASURED.get(k, k): '%.5g' % v for k, v in numbers.items()})
         if own_log:
             os.makedirs(os.path.join(tmp, 'log'))
             env['RUN_LOG_DIR'] = os.path.join(tmp, 'log')
@@ -113,14 +113,19 @@ def lift_guess(folder):
 
 
 def unknowns(folder):
-    """The numbers not measured yet on this robot: {name: (value, low, high)}"""
+    """The numbers not measured yet on this robot: {name: (value, low, high)}. One set in the command is taken as known."""
+    if run_any.is_v4(folder):
+        with open(os.path.join(run_any.ROOT, 'sim3d', 'settings.json')) as f:
+            rows = [s for s in json.load(f)['settings'] if s.get('unsure') and s.get('robots') != 'cad' and not os.environ.get(s['name'])]
+        WORDS.update({s['name']: s['label'].lower() for s in rows})
+        return {s['name']: (s['value'], *s['unsure']) for s in rows}
     robot = json.load(open(os.path.join(folder, 'map.json')))
     path = os.path.join(folder, 'fixes.json')
     fixes = json.load(open(path)) if os.path.exists(path) else {}
     done = fixes.get('measured') or {}
     out = {}
     for k, (v, lo, hi) in UNKNOWN.items():
-        if done.get(k) is not None:
+        if done.get(k) is not None or os.environ.get(run_any.MEASURED[k]):
             continue
         if k == 'lift_in_per_deg':
             g = lift_guess(folder)
@@ -188,7 +193,7 @@ def spread(folder, program, args, runs=12, say=print):
             'reliable_until': float(times[ends[0]]) if ends else float(T), 'end': float(T), 'events': sorted(([k, v] for k, v in count.items()), key=lambda e: (-e[1], e[0])), 'why': why}
 
 
-def show_spread(s):
+def show_spread(s, v4=False):
     print('\n%d runs with the unmeasured numbers moved about: %s' % (s['runs'], ', '.join('%s %.3g to %.3g' % (WORDS[k], v[1], v[2]) for k, v in s['unknown'].items()) or 'only sensor noise'))
     if s['reliable_until'] < s['end']:
         print('  The path is within 2 in of the usual one (in 4 runs of 5) until %.1f s of %.1f. After that it depends on numbers nobody has measured.' % (s['reliable_until'], s['end']))
@@ -204,7 +209,7 @@ def show_spread(s):
         print('  Only sometimes:')
         for e, n in rest:
             print('    %2d of %d  %s' % (n, s['runs'], e))
-    print('  To make it surer: measure the numbers above, or put a real run\'s log beside it (study.sh compare --fit).')
+    print('  To make it surer: measure the numbers above%s.' % ('' if v4 else ', or put a real run\'s log beside it (study.sh compare --fit)'))
 
 
 def beside(real, sim):
@@ -390,10 +395,14 @@ def main():
     fit = '--fit' in a
     a = [x for x in a if x != '--fit']
     folder = run_any.robot_folder(a.pop(0))
-    program = run_any.build(code)
-    run_any.connect(folder, code, program)
+    v4 = run_any.is_v4(folder)
+    if v4 and what == 'compare':
+        sys.exit('compare fits a robot built from its CAD, not V4\'s hand-made model.')
+    program = run_any.build(code, v4=v4)
+    if not v4:
+        run_any.connect(folder, code, program)
     if what == 'spread':
-        show_spread(spread(folder, program, a, runs))
+        show_spread(spread(folder, program, a, runs), v4)
         return
     if not log:
         sys.exit('compare needs the real robot\'s log: --log run_NNN.csv')

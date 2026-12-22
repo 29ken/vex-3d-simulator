@@ -17,6 +17,9 @@ The 2D simulator is quicker and checks the routes' moves. This one checks what t
 **Another robot, or a new CAD?** `sh sim3d/app.sh`: put in the robot's STEP file and the code's folder, and it works out
 the rest ("Any robot", below).
 
+**To change something and see what it does, use the app: `sh sim3d/app.sh`** ("Change anything", below). Every estimate has a
+slider and a box, pieces can be put anywhere, and it runs again by itself.
+
 Everything here rests on estimates (the table below): read what it shows as "what to check at practice", not as
 results.
 
@@ -82,6 +85,21 @@ The mechanisms on their own, driven with fixed voltages and no robot code:
 shows, with a loose Cup+Pin, and prints the video's numbers beside its own; `sh sim3d/tools/mechtest.sh intake NAME` also
 writes a replay of it, `sim3d/out/NAME.html`.
 
+### Change anything
+
+`sh sim3d/app.sh` opens on V4's own model. Nothing you change there touches the robot's code or the model's files.
+- **Change the numbers:** a slider and a box for each number nobody has measured (28 for V4: grips, weights, frictions, motors,
+  lift, claw, flaps, sensors), with where it came from and how to measure it. The box takes more than the slider does.
+  Let go, and the auton runs again (about 5 s on an idle M2, more when the computer is busy; a smaller *Seconds* is quicker).
+  The replay stays at the same moment, seen from the same side.
+- **Field:** drag Cups, Pins and stacks about, take them off, add more, or put down a solid block (a parked robot).
+- **Runs:** the last 12, each with what was changed and what came of it. *Watch* one, or *Use its changes* again.
+- **Save as...** keeps the numbers and the field under a name. **Copy as a command** gives the same run for the terminal.
+
+The numbers are listed in `settings.json`, the one place to add another: give it the name of the environment variable the engine
+reads (`setting()` in `engine3d.cpp`). Field changes are a small JSON file, `SIM3D_FIELD=FILE.json` in front of any command
+(`tools/field.py` says what goes in it). What a slider can't change: the shapes (a new CAD), and the robot's code.
+
 ### Options for the 3D simulator only
 
 Set before the command, e.g. `SIM3D_SIDE_GRIP=0.3 sh sim3d/run-all.sh`:
@@ -102,6 +120,11 @@ Set before the command, e.g. `SIM3D_SIDE_GRIP=0.3 sh sim3d/run-all.sh`:
 | `SIM3D_FLAP_SWEEP` | down | Which way the flaps turn in a flip: `down` (their tips behind the robot move down) or `up` |
 | `SIM3D_FLAP_PARK_DEG` | 90 | Where the flaps are parked when the program starts, degrees from flat |
 | `SIM3D_FLAP_STIFF` | 0.05 | N·m/rad: how stiff each rubber flap is to bend |
+| `SIM3D_ROBOT_KG`, `SIM3D_PIN_G`, `SIM3D_CUP_G` | the model's | Weights: the robot in kg, a pin and a cup in grams |
+| `SIM3D_TILE_FRICTION`, `SIM3D_PIECE_FRICTION`, `SIM3D_TOGGLE_FRICTION`, `SIM3D_WHEEL_FRICTION`, `SIM3D_FLAP_FRICTION` | 0.8, 0.4, 0.07, 2, 1 | Friction of pieces on the tiles, pieces on plastic and metal, a toggle on its mounts, the claw's flex wheels, the flaps |
+| `SIM3D_STALL_11W`, `SIM3D_STALL_55W`, `SIM3D_STALL_MA_55W`, `SIM3D_DRIVE_FRICTION_V` | 2.1, 0.5, 1800, 0.4 | Motors: torque in N·m (11 W: at 100 rpm), the 5.5 W's stalled current in mA, volts lost to the drive's friction |
+| `SIM3D_IMU_ERROR`, `SIM3D_IMU_DRIFT` | 0.4, 0.4 | The IMU: percent of each turn it misses, degrees a minute it drifts |
+| `SIM3D_FIELD=FILE.json` | off | Pieces added, moved or taken off, and solid blocks (`tools/field.py`) |
 | `SIM3D_PRELOAD=none` | a pin | Start with nothing in the claw |
 | `SIM3D_TRACE=100` | off | Print the robot's state every 100 ms, with what it touches |
 | `SIM3D_MODEL_DIR` | `sim3d/model` | Another model folder (to try a changed model without touching this one) |
@@ -360,7 +383,7 @@ With `SIM3D_SIDE_MODEL=2d SIM3D_LIFT_IDLE=hold` it is 1.0 in and 1.4 in. Which o
 sh sim3d/app.sh
 ```
 
-Opens the app in your browser (it runs on this computer only). Four steps:
+Opens the app in your browser (it runs on this computer only). It opens on V4; for another robot:
 
 1. **Drop the robot's CAD in.** The whole robot as one STEP file. In about a minute it works out what every part is,
    what is bolted to what, which shafts turn, which gears and chains join them, where the motors are, what lifts and
@@ -370,7 +393,8 @@ Opens the app in your browser (it runs on this computer only). Four steps:
    names in both, works out which way each mechanism turns, and says what doesn't agree. You can change any of it.
 3. **Run an auton** and watch the 3D replay. *How sure is it?* runs it 12 times with the unmeasured numbers moved about
    and says what came out the same. *Speed* at 0.5 drives the auton at half speed, for code with an `AUTON_SPEED`.
-4. **Make it match the real robot.** Put in the log of a real run (`run_NNN.csv` from the SD card). It compares, and
+4. **Change the numbers** and the field, as for V4 ("Change anything", above).
+5. **Make it match the real robot.** Put in the log of a real run (`run_NNN.csv` from the SD card). It compares, and
    fits the wheels' grip to it. (The lift needs a ruler: how many inches it rises, divided by the motor degrees.)
 
 The same from the command line:
@@ -449,7 +473,8 @@ setup.sh              downloads MuJoCo and three.js into .deps/ (and, with "cad"
 run-sim3d.sh          builds and runs one route (like sim/run-sim.sh)
 run-all.sh            builds once and runs every route, then the summary
 routes.txt            the routes run-all.sh runs, with their starts
-app.sh, app/          the app for any robot: its server and page ("Any robot")
+app.sh, app/          the app: its server and page ("Change anything", "Any robot")
+settings.json         every number that can be changed: its value, slider, where it came from, how to measure it
 run-any.sh            runs an auton on a robot built from its CAD (tools/run_any.py)
 study.sh              how sure a run is, and fitting it to a real run log (tools/study.py)
 engine3d.cpp          the engine: the same hooks as sim/sim-engine.cpp, with MuJoCo for the physics
@@ -473,10 +498,12 @@ tools/wire.py         matches the code's ports to the CAD's motors, and which wa
 tools/build-field.py  builds the field model from the official field CAD
 tools/build-field-render.py  draws the field for the replay page from the same CAD
 tools/meshcut.py      cuts CAD meshes down for the two drawings
+tools/field.py        what is on the field, changed: pieces added, moved, taken off, blocks
 tools/summary.py      run-all.sh's table
 tools/auton_speed.py  SIM3D_AUTON_SPEED: slows the autons in the simulator's copy of the code
 tools/mechtest.cpp    the mechanisms on their own (mechtest.sh builds and runs it)
-tests/                test_recognise.py (V4's STEP against its hand-made map), test_any.py (another robot, through the app)
+tests/                test_recognise.py (V4's STEP against its hand-made map), test_any.py (another robot, through the app),
+                      test_settings.py (the numbers and the field, against the engine and through the app)
 cad/                  the robot's CAD mesh, and files put into the app (not in git)
 robots/               the robots built from their CAD (not in git)
 ```

@@ -28,6 +28,12 @@ mkdir -p sim3d/out
 # Build once (run-sim3d.sh builds your code, then only lists the autons)
 sh sim3d/run-sim3d.sh --list > sim3d/out/autons.txt
 
+# What is on the field, changed (sim3d/tools/field.py)
+if [ -n "$SIM3D_FIELD" ]; then
+  SIM3D_MODEL_DIR=$(python3 -I sim3d/tools/field.py "${SIM3D_MODEL_DIR:-sim3d/model}" "$SIM3D_FIELD")
+  export SIM3D_MODEL_DIR
+fi
+
 # The list to run: name|start a line (start empty: from the auton)
 list=sim3d/out/routes-run.txt
 if [ $all -eq 1 ]; then

@@ -62,6 +62,10 @@ double envOr(const char* name, double fallback) {
   const char* value = std::getenv(name);
   return value && *value ? std::atof(value) : fallback;
 }
+// The numbers that can be changed without compiling (sim3d/settings.json lists them for the app): what each one was in this
+// run, for its results (<replay>.json, "settings")
+std::map<std::string, double> settings_used;
+double setting(const char* name, double fallback) { return settings_used[name] = envOr(name, fallback); }
 double clampTo(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 // ============================================================================
@@ -93,13 +97,13 @@ double lift_sag_most = 0, lift_sag_at = 0;
 const double SKID_2D = 0.012;
 const double SLIP_SPEED = 1.0;          // in/s of slip over which the grip builds up (smooths the friction)
 const double SIDE_INERTIA = 0.4;        // kg in^2: each side's two wheels, gears and motors, at the wheels
-const double DRIVE_FRICTION_V = 0.4;    // volts of the motor's push lost to friction (the 2D simulator's kS)
+double DRIVE_FRICTION_V = 0.4;          // volts of the motor's push lost to friction (the 2D simulator's kS); SIM3D_DRIVE_FRICTION_V
 const double WHEEL_RADIUS = 1.375;      // 2.75 in omni wheels
 // V5 motors. 11W: 2.1 N m stall torque with the 100 rpm cartridge, 2.5 A current limit. 5.5W: about half.
 const double NM = 1550.0031;            // kg in^2 / s^2 per N m (this simulator works in inches)
 const double LBF = 175.13;              // kg in / s^2 per pound of force
-const double STALL_11W_100RPM = 2.1 * NM;
-const double STALL_55W_200RPM = 0.5 * NM;  // VEX: "maximum torque is 0.5 Nm"
+double STALL_11W_100RPM = 2.1 * NM;        // SIM3D_STALL_11W (N m)
+double STALL_55W_200RPM = 0.5 * NM;        // VEX: "maximum torque is 0.5 Nm"; SIM3D_STALL_55W (N m)
 // A 5.5W motor's push at 12 V, from VEX's page on it ("maximum power is 5.5W", "maximum torque is 0.5 Nm", 200 rpm, "free
 // speed is software-limited by the motor's processor ... to allow top speed under loads"): the motor inside could go
 // faster than 200 rpm, so with a light load it still turns at 200. A straight line from 0.7 N m at 0 rpm to 0 at 300 rpm
@@ -111,7 +115,8 @@ const double STALL_55W_200RPM = 0.5 * NM;  // VEX: "maximum torque is 0.5 Nm"
 // of the flaps rolls the toggle two faces, not one (sim3d/tools/mechtest flip), and nothing measured says which is real.
 const double LINE_55W = 1.4, LINE_FREE_55W = 1.5;  // the line's torque at 0 rpm / the most it gives; its free speed / 200 rpm
 const double HOLD_FULL_DEG = 5;         // motor HOLD: full torque this far off the held angle (ESTIMATE)
-const double STALL_MA_11W = 2500, STALL_MA_55W = 1800;  // current at stall (the 11W's limit; 5.5W ESTIMATE)
+const double STALL_MA_11W = 2500;       // current at stall: the 11W's limit
+double STALL_MA_55W = 1800;             // the 5.5W's, ESTIMATE; SIM3D_STALL_MA_55W
 // The ratchet's pawls (CAD, Ratchet V2): an HS 12T on the axle and two pawls, a click every 30 deg
 double PAWL_DEG = 30;
 // The flaps' sweep: which way they turn when the ratchet motor runs in reverse (a flip). It depends on which way
@@ -1123,6 +1128,50 @@ std::string fieldFile(const std::string& name) {
   return std::ifstream(here).good() ? here : "sim3d/model/" + name;
 }
 
+// The model's own numbers (robot.xml, field.xml and pieces.xml give them), changed by the environment: weights and frictions.
+// Nothing set: the model as it is.
+void changeModel() {
+  auto root = [](int g) { return m->body_rootid[m->geom_bodyid[g]]; };
+  auto kindOf = [](int b) {              // 'p' a pin, 'c' a cup, 0 neither (build-field.py's names; both are free bodies)
+    const char* name = mj_id2name(m, mjOBJ_BODY, b);
+    if (!name || m->body_jntnum[b] != 1 || m->jnt_type[m->body_jntadr[b]] != mjJNT_FREE) return 0;
+    if (std::strncmp(name, "pin", 3) == 0 || std::strcmp(name, "preload") == 0) return (int)'p';
+    return std::strncmp(name, "cup", 3) == 0 ? (int)'c' : 0;
+  };
+  // The sliding friction of every shape that `which` picks
+  auto friction = [](const char* name, auto which) {
+    for (int g = 0; g < m->ngeom; g++) if (which(g)) m->geom_friction[3 * g] = setting(name, m->geom_friction[3 * g]);
+  };
+  friction("SIM3D_PIECE_FRICTION", [&](int g) { return kindOf(m->geom_bodyid[g]) != 0; });
+  friction("SIM3D_TILE_FRICTION", [&](int g) { const char* n = mj_id2name(m, mjOBJ_GEOM, g); return n && std::strcmp(n, "tiles") == 0; });
+  // The toggles' mounts (field.xml's class "mount"): fixed, above the pieces' and toggles' priority, and not the tiles
+  friction("SIM3D_TOGGLE_FRICTION", [&](int g) { return root(g) != robot_body && m->geom_priority[g] == 2 && m->geom_contype[g] == 1; });
+  // The robot's rubber (robot.xml's priority 2): its flex wheels, and the rest (the toggle's flaps)
+  friction("SIM3D_WHEEL_FRICTION", [&](int g) { return wheelSlice(m->geom_bodyid[g]); });
+  friction("SIM3D_FLAP_FRICTION", [&](int g) { return root(g) == robot_body && m->geom_priority[g] == 2 && !wheelSlice(m->geom_bodyid[g]); });
+  // Weights: every part's mass and inertia by the same factor
+  bool weighed = false;
+  auto weigh = [&](int b, double k) {
+    if (k == 1) return;
+    weighed = true;
+    m->body_mass[b] *= k;
+    for (int i = 0; i < 3; i++) m->body_inertia[3 * b + i] *= k;
+  };
+  double grams[2] = {0, 0};
+  for (int b = 1; b < m->nbody; b++) if (int kind = kindOf(b)) grams[kind == 'c'] = m->body_mass[b] * 1000;
+  double pin = grams[0] > 0 ? setting("SIM3D_PIN_G", grams[0]) / grams[0] : 1, cup = grams[1] > 0 ? setting("SIM3D_CUP_G", grams[1]) / grams[1] : 1;
+  double kg = m->body_subtreemass[robot_body], robot_scale = setting("SIM3D_ROBOT_KG", kg) / kg;
+  for (int b = 1; b < m->nbody; b++) {
+    int kind = kindOf(b);
+    if (kind) weigh(b, kind == 'c' ? cup : pin);
+    else if (m->body_rootid[b] == robot_body) weigh(b, robot_scale);
+  }
+  if (!weighed) return;
+  mj_setConst(m, d);                     // what MuJoCo works out from the masses
+  mj_deleteData(d);
+  d = mj_makeData(m);
+}
+
 void loadWorld() {
   const char* dir = std::getenv("SIM3D_MODEL_DIR");
   if (dir && *dir) model_dir = dir;
@@ -1144,6 +1193,7 @@ void loadWorld() {
     return id;
   };
   robot_body = need(mjOBJ_BODY, "robot");
+  if (robot_body >= 0) changeModel();
   bool any = std::ifstream(model_dir + "/mechanisms.txt").good();
   if (any && robot_body >= 0) loadMechanisms(model_dir + "/mechanisms.txt");
   if (!any_robot) {
@@ -1462,22 +1512,31 @@ void setup(const RobotSetup& robot_setup, const WorldSetup& world_setup, const B
   belief = belief_source;
   rng.seed(world.seed);
   LIFT_IN_PER_DEG = envOr("SIM3D_LIFT_IN_PER_DEG", LIFT_IN_PER_DEG);
-  GRIP = envOr("SIM3D_GRIP", GRIP);
-  SIDE_GRIP = envOr("SIM3D_SIDE_GRIP", SIDE_GRIP);
+  GRIP = setting("SIM3D_GRIP", GRIP);
+  SIDE_GRIP = setting("SIM3D_SIDE_GRIP", SIDE_GRIP);
+  DRIVE_FRICTION_V = setting("SIM3D_DRIVE_FRICTION_V", DRIVE_FRICTION_V);
+  STALL_11W_100RPM = setting("SIM3D_STALL_11W", 2.1) * NM;
+  STALL_55W_200RPM = setting("SIM3D_STALL_55W", 0.5) * NM;
+  STALL_MA_55W = setting("SIM3D_STALL_MA_55W", STALL_MA_55W);
   const char* lift_idle = std::getenv("SIM3D_LIFT_IDLE");
   lift_idle_hold = lift_idle && std::strcmp(lift_idle, "hold") == 0;
   const char* side_model = std::getenv("SIM3D_SIDE_MODEL");
   side_model_2d = side_model && std::strcmp(side_model, "2d") == 0;
   trace_every = envOr("SIM3D_TRACE", 0);
-  PAWL_DEG = envOr("SIM3D_PAWL_DEG", PAWL_DEG);
-  FLAP_PARK_DEG = envOr("SIM3D_FLAP_PARK_DEG", FLAP_PARK_DEG);
+  PAWL_DEG = setting("SIM3D_PAWL_DEG", PAWL_DEG);
+  FLAP_PARK_DEG = setting("SIM3D_FLAP_PARK_DEG", FLAP_PARK_DEG);
   const char* sweep = std::getenv("SIM3D_FLAP_SWEEP");
   flaps_sweep_down = !(sweep && std::strcmp(sweep, "up") == 0);
   loadWorld();
-  WHEEL_STIFF = envOr("SIM3D_WHEEL_STIFF", WHEEL_STIFF);
+  WHEEL_STIFF = setting("SIM3D_WHEEL_STIFF", WHEEL_STIFF);
   softenWheels();
   if (any_robot) setupAny();
   else setupV4();
+  if (!any_robot || any_string >= 0) settings_used["SIM3D_LIFT_IN_PER_DEG"] = LIFT_IN_PER_DEG;
+  if (!any_robot) {
+    settings_used["SIM3D_CLAW_DRAG"] = CLAW_DRAG / NM;
+    settings_used["SIM3D_FLAP_STIFF"] = FLAP_STIFF / NM;
+  }
   startOnField();
 }
 
@@ -1519,8 +1578,8 @@ void setupV4() {
       m->jnt_stiffness[j] = k;
     }
   FLAP_STIFF = flap_joints.empty() ? 0 : m->jnt_stiffness[flap_joints[0]] / per_hinge;
-  claw_shut = envOr("SIM3D_CLAW_SHUT_DEG", claw_shut * 180 / PI) * PI / 180;
-  claw_wide = envOr("SIM3D_CLAW_OPEN_DEG", claw_wide * 180 / PI) * PI / 180;
+  claw_shut = setting("SIM3D_CLAW_SHUT_DEG", claw_shut * 180 / PI) * PI / 180;
+  claw_wide = setting("SIM3D_CLAW_OPEN_DEG", claw_wide * 180 / PI) * PI / 180;
   for (int t : {t_arm_l, t_arm_r}) {
     m->tendon_range[2 * t] = claw_shut;
     m->tendon_range[2 * t + 1] = claw_wide;
@@ -1628,8 +1687,8 @@ void startOnField() {
   if (any_robot) seatAny();
 
   if (world.realistic) {
-    imu_scale_error = 0.996;
-    imu_drift_dps = 0.4 / 60.0;
+    imu_scale_error = 1 - setting("SIM3D_IMU_ERROR", 0.4) / 100;     // percent of every turn it misses
+    imu_drift_dps = setting("SIM3D_IMU_DRIFT", 0.4) / 60.0;          // degrees a minute
   }
   for (const DistanceMount& mount : robot.distance_sensors) {
     DistanceState& ds = distances()[mount.port];
@@ -1731,7 +1790,7 @@ std::string scoreReport(std::ostringstream& json) {
       for (auto& e : shown) text << " " << e.second << " " << e.first;
     }
     text << "\n";
-    json << (k ? "," : "") << "{\"name\":\"" << g.name << "\",\"x\":" << fmt(g.x) << ",\"y\":" << fmt(g.y) << ",\"shown\":{";
+    json << (k ? "," : "") << "{\"name\":\"" << g.name << "\",\"x\":" << fmt(g.x) << ",\"y\":" << fmt(g.y) << ",\"top\":" << fmt(g.top) << ",\"shown\":{";
     bool first = true;
     for (auto& e : shown) { json << (first ? "" : ",") << "\"" << e.first << "\":" << e.second; first = false; }
     json << "}}";
@@ -1826,6 +1885,17 @@ std::string scoreReport(std::ostringstream& json) {
     first_geom = false;
   }
   mj_deleteData(d0);
+  // Solid blocks put on the field (tools/field.py: geoms named block...), for the replay
+  data << "],\"blocks\":[";
+  const char* block_comma = "";
+  for (int g = 0; g < m->ngeom; g++) {
+    const char* name = mj_id2name(m, mjOBJ_GEOM, g);
+    if (!name || std::strncmp(name, "block", 5) != 0) continue;
+    data << block_comma << "[" << fmt3(d->geom_xpos[3 * g]) << "," << fmt3(d->geom_xpos[3 * g + 1]) << "," << fmt3(d->geom_xpos[3 * g + 2]) << ","
+         << fmt3(2 * m->geom_size[3 * g]) << "," << fmt3(2 * m->geom_size[3 * g + 1]) << "," << fmt3(2 * m->geom_size[3 * g + 2]) << ","
+         << fmt4(std::atan2(d->geom_xmat[9 * g + 3], d->geom_xmat[9 * g])) << "]";
+    block_comma = ",";
+  }
   data << "],\"mech\":[";
   for (size_t k = 0; k < mech_body.size(); k++) data << (k ? "," : "") << "\"" << mech_name[k] << "\"";
   data << "],\"channels\":[";
@@ -1884,7 +1954,7 @@ std::string scoreReport(std::ostringstream& json) {
     // The CAD robot and field for the replay, next to it (a page opened from a file can load a script beside it),
     // named by their contents so a replay keeps drawing what it was run with after they are rebuilt
     for (const std::string part : {"robot", "field"}) {
-      std::string mesh = readFile(model_dir + "/" + part + "-render.js");
+      std::string mesh = readFile(part == "field" ? fieldFile("field-render.js") : model_dir + "/" + part + "-render.js");
       if (mesh.empty()) continue;
       uint64_t h = 1469598103934665603ull;  // FNV-1a
       for (unsigned char c : mesh) h = (h ^ c) * 1099511628211ull;
@@ -1922,7 +1992,10 @@ std::string scoreReport(std::ostringstream& json) {
        << ",\"holding\":" << quoted(claw.held >= 0 ? describe(pieces[claw.held]) : "") << ",\"goals\":" << score_json.str()
        << ",\"toggles\":" << toggle_json.str() << ",\"events\":[";
     for (size_t i = 0; i < events.size(); i++) js << (i ? "," : "") << quoted(events[i]);
-    js << "],\"replay\":" << quoted(wrote ? output_path : "") << "}\n";
+    js << "],\"settings\":{";
+    const char* comma = "";
+    for (auto& e : settings_used) { char v[32]; std::snprintf(v, sizeof v, "%.6g", e.second); js << comma << quoted(e.first) << ":" << v; comma = ","; }
+    js << "},\"replay\":" << quoted(wrote ? output_path : "") << "}\n";
   }
 
   // SIM3D_SAMPLES: the run as numbers, for sim3d/tools/study.py

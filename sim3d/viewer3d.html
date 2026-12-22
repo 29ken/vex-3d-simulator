@@ -517,6 +517,14 @@ const SIM = /*SIM3D_DATA*/null;
     document.getElementById('belief-key').hidden = true;
   }
 
+  // Solid blocks put on the field (sim3d/tools/field.py)
+  for (const [x, y, z, w, l, h, turn] of SIM.blocks || []) {
+    const block = new THREE.Mesh(new THREE.BoxGeometry(w, l, h), new THREE.MeshStandardMaterial({ color: 0x747b88, roughness: 0.8 }));
+    block.position.set(x, y, z);
+    block.rotation.z = turn;
+    scene.add(block);
+  }
+
   // ---- Camera: turn, zoom and move around a point ----
   const view = { target: new THREE.Vector3(S[0][1], S[0][2], 4), dist: 70, yaw: -Math.PI / 2 + 0.5, pitch: 0.75 };
   const cameraSelect = document.getElementById('camera');
@@ -737,6 +745,20 @@ const SIM = /*SIM3D_DATA*/null;
     if (asked.has('turn')) view.yaw = -Math.PI / 2 - Number(asked.get('turn')) * Math.PI / 180;
     if (asked.has('tilt')) view.pitch = Number(asked.get('tilt')) * Math.PI / 180;
   }
+  // For the app: where the player and the camera are, so the next run opens at the same moment, seen the same way
+  window.SIM_VIEW = {
+    get: () => ({ t: S[k][0], playing, speed: document.getElementById('speed').value, camera: cameraSelect.value, at: view.target.toArray(), dist: view.dist, yaw: view.yaw, pitch: view.pitch }),
+    set: v => {
+      cameraSelect.value = v.camera;
+      view.target.set(...v.at);
+      Object.assign(view, { dist: v.dist, yaw: v.yaw, pitch: v.pitch });
+      document.getElementById('speed').value = v.speed;
+      k = indexAt(v.t);
+      playTime = S[k][0];
+      draw();
+      if (v.playing && !playing && k < S.length - 1) playButton.click();
+    },
+  };
   if (asked.has('t')) { k = indexAt(parseFloat(asked.get('t')) || 0); playTime = S[k][0]; }
   draw();
 })();
