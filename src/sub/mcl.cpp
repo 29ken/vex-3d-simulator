@@ -36,11 +36,30 @@ constexpr double MOTION_NOISE_IN = 0.02;      // what the odometry may have got 
 constexpr double MOTION_NOISE_PER_IN = 0.08;  // ...plus this much of the distance driven in it
 constexpr int LAG_TICKS = 4;                  // a reading is about 40 ms old (10 ms ticks)
 constexpr double MIN_RANGE_IN = 1.5, MAX_RANGE_IN = 60;
-constexpr double MAX_TURN_DPS = 150;          // old readings are least use while spinning
-constexpr double MAX_OFF_SQUARE_DEG = 12;     // clear walls only echo when the beam is near square to them
-// (In the 3D simulator, whose beam reads at any angle, 20 or 25 made the position worse, not better: an angled beam
-// catches goals and pieces more often. Widen it only if the angle test in TODO.md says the real sensor reads there.)
-constexpr double CONE_TAN = 0.25;             // the beam's half-width, about 14 degrees
+constexpr double MAX_TURN_DPS = 400;          // spinning faster, a reading's timing matters more than it tells
+// Readings at any angle to a wall. A wall reading always tells one coordinate (x for the left and right walls),
+// whatever the angle; the angle only makes it lean harder on the heading. So:
+//  - The beam is a cone BEAM_HALF_DEG either side of where the sensor points, and a time-of-flight sensor reports
+//    the nearest thing in it: at an angle to a wall that is the edge of the cone nearest square, not the middle.
+//    Near a corner it can be the other wall. Each reading is matched against the nearest wall over a fan of rays
+//    across the cone (FAN_RAYS_EACH_SIDE either side of the middle). The 3D simulator's sensors do the same.
+//  - A reading is trusted less the more it leans on the heading: its noise grows with reading x tan(angle) x how far
+//    out the heading may be, and with how fast the robot turns (a reading's time is only known to TIMING_S).
+//  - Each guess carries its own small heading correction (the IMU misses a little of every turn), and the readings
+//    sort out which is right, so angled readings correct the heading they depend on.
+//  - Past MAX_INCIDENCE_DEG (the middle of the beam against square to the wall) the beam glances off: not used.
+//  - At an angle a beam passes much more of the field before the wall, so the list of things in its way below must
+//    hold every piece standing at the start (with each wall stack's neighbour cups), and a reading shorter than
+//    the wall (something in the beam) may move the position only a little (RELOCATE_MIN_IN).
+// (Before 2026-12-23 a reading was used only within 12 degrees of square, a quarter of the time or less.)
+constexpr double BEAM_HALF_DEG = 14;          // ESTIMATE: TODO practice, the angle test (TODO.md, section 4)
+constexpr double CONE_TAN = 0.25;             // tan(BEAM_HALF_DEG), for what may be in the beam
+constexpr int FAN_RAYS_EACH_SIDE = 4;
+constexpr double MAX_INCIDENCE_DEG = 60;      // ESTIMATE: TODO practice, the angle test
+constexpr double TIMING_S = 0.01;
+constexpr double HEADING_START_DEG = 0.3;     // how far out the heading may be when the auton starts
+constexpr double HEADING_PER_TURN = 0.005;    // ...and by this much of every degree turned since (IMU, 3D sim: 0.4%)
+constexpr double HEADING_WALK_DEG = 0.005;    // ...and this much each step, standing still (drift)
 constexpr double EDGE_IN = 1;                 // a beam this close to a thing's edge might or might not catch it
 constexpr double BACK_TOGGLE_RANGE_IN = 11.5; // further out, the back sensor's beam catches a toggle
 constexpr double TOGGLE_HALF_IN = 12.9;       // a toggle is 25.8 in long, centred on its wall
@@ -79,7 +98,7 @@ constexpr double ROBOT_HALF_WIDTH_IN = 6.0;  // the robot's centre is at least t
 
 // Everything on the field that can be in a beam's way, in field coordinates
 // (both alliances' sides), as circles. Goals 2.81 (the centre one 4.4, a guess),
-// wall stacks and loose Cup+Pins 1.58, loaders about 3.2. Only the walls are
+// wall stacks (with the cup either side of each) and loose Cup+Pins 1.58, loaders about 3.2. Only the walls are
 // measured from: at the sensors' height a goal isn't that circle (official field
 // CAD: the alliance goals are 3.25 in tall, under every sensor).
 struct Thing {
@@ -91,20 +110,30 @@ Thing things[] = {
     {0, 0, 4.4, true},  // the centre goal (its size is a guess)
     {-47.09, -23.55, 2.81, true}, {-47.09, 23.55, 2.81, true}, {47.09, -23.55, 2.81, true}, {47.09, 23.55, 2.81, true},
     {-23.55, -47.09, 2.81, true}, {-23.55, 47.09, 2.81, true}, {23.55, -47.09, 2.81, true}, {23.55, 47.09, 2.81, true},
-    {-68.7, -23.6, 1.58}, {-68.7, 23.6, 1.58}, {68.7, -23.6, 1.58}, {68.7, 23.6, 1.58},
-    {-23.6, -68.7, 1.58}, {-23.6, 68.7, 1.58}, {23.6, -68.7, 1.58}, {23.6, 68.7, 1.58},
-    {-45.9, -47.6, 1.58}, {-23.4, -25.3, 1.58}, {-22.8, -1.9, 1.58}, {-2.4, -24.2, 1.58},
-    {45.9, 47.6, 1.58}, {23.4, 25.3, 1.58}, {22.8, 1.9, 1.58}, {2.4, 24.2, 1.58},
+    {-68.62, -23.55, 1.58}, {-68.62, 23.55, 1.58}, {68.62, -23.55, 1.58}, {68.62, 23.55, 1.58},
+    {-23.55, -68.62, 1.58}, {-23.55, 68.62, 1.58}, {23.55, -68.62, 1.58}, {23.55, 68.62, 1.58},
+    // each wall stack's two neighbour cups, 3.15 in either side of it along the wall: an angled beam meets them first
+    {-68.62, -20.39, 1.58}, {-68.62, -26.7, 1.58}, {-68.62, 20.39, 1.58}, {-68.62, 26.7, 1.58},
+    {68.62, -20.39, 1.58}, {68.62, -26.7, 1.58}, {68.62, 20.39, 1.58}, {68.62, 26.7, 1.58},
+    {-20.39, -68.62, 1.58}, {-26.7, -68.62, 1.58}, {20.39, -68.62, 1.58}, {26.7, -68.62, 1.58},
+    {-20.39, 68.62, 1.58}, {-26.7, 68.62, 1.58}, {20.39, 68.62, 1.58}, {26.7, 68.62, 1.58},
+    // the loose Cup+Pins standing at the start (official field CAD, as the 3D simulator has them): all 12
+    {-47.09, -47.09, 1.58}, {-47.09, 47.09, 1.58}, {47.09, -47.09, 1.58}, {47.09, 47.09, 1.58},
+    {-23.55, -23.55, 1.58}, {-23.55, 23.55, 1.58}, {23.55, -23.55, 1.58}, {23.55, 23.55, 1.58},
+    {-23.55, 0, 1.58}, {23.55, 0, 1.58}, {0, -23.55, 1.58}, {0, 23.55, 1.58},
     {-68.5, -58.7, 3.2}, {-68.5, 58.7, 3.2}, {68.5, -58.7, 3.2}, {68.5, 58.7, 3.2},
 };
 
 struct Particle {
     double x, y, weight;
+    double dh = 0;  // its correction to the IMU's heading, degrees
 };
 Particle cloud[PARTICLES];
 std::atomic<bool> enabled{false};
 // How far out the position may be along x and along y (above); read by scoreOnGoal() through mclUncertainty()
 std::atomic<double> spreadX{START_SPREAD_IN}, spreadY{START_SPREAD_IN};
+std::atomic<double> headingFix{0};       // the guesses' heading correction, weighted: degrees to add to the IMU's
+double headingSpread = HEADING_START_DEG;  // how far out the heading may be, degrees
 double slipTotal = 0, slipFixed = 0;  // inches of slip in this auton, and how far that moved the position back, for the line printed at its end
 
 // Small and fast random numbers (xorshift); the same every run.
@@ -118,8 +147,15 @@ double uniform() {
 // Bell-shaped, about `sigma` wide: three uniform numbers added up are close enough.
 double gaussian(double sigma) { return sigma * 2.0 * (uniform() + uniform() + uniform() - 1.5); }
 
-void spreadAround(double x, double y) {
-    for (Particle& p : cloud) p = {x + gaussian(START_SPREAD_IN), y + gaussian(START_SPREAD_IN), 1.0 / PARTICLES};
+// Puts the guesses round (x, y); the heading corrections stay what the readings made them (setPose() takes its
+// heading from the IMU too), unless `newHeading`.
+void spreadAround(double x, double y, bool newHeading = false) {
+    if (newHeading) headingFix = 0;
+    double fix = headingFix;
+    for (Particle& p : cloud) {
+        p = {x + gaussian(START_SPREAD_IN), y + gaussian(START_SPREAD_IN), 1.0 / PARTICLES,
+             fix + gaussian(newHeading ? HEADING_START_DEG : headingSpread)};
+    }
 }
 
 // How far along a beam (from sx, sy, pointing bx, by) the first wall is.
@@ -130,28 +166,57 @@ double wallDistance(double sx, double sy, double bx, double by, bool& xWall) {
     return xWall ? tx : ty;
 }
 
-// One reading that can be used: where its sensor is from the robot's centre,
-// which way its beam points (field directions), and the wall it lands on.
+// The nearest wall in a sensor's cone, from (sx, sy) with its middle pointing `a` (radians, field): how far, which
+// kind of wall, and the ray that found it.
+double coneDistance(double sx, double sy, double a, bool& xWall, double& rx, double& ry) {
+    double best = 1e9, half = BEAM_HALF_DEG * M_PI / 180;
+    for (int k = -FAN_RAYS_EACH_SIDE; k <= FAN_RAYS_EACH_SIDE; k++) {
+        double r = a + half * k / FAN_RAYS_EACH_SIDE, bx = std::sin(r), by = std::cos(r);
+        bool xw;
+        double d = wallDistance(sx, sy, bx, by, xw);
+        if (d < best) {
+            best = d;
+            xWall = xw;
+            rx = bx;
+            ry = by;
+        }
+    }
+    return best;
+}
+
+// One reading that can be used: the sensor on the robot, the pose it was taken from, which way its beam points
+// (field directions), and the wall it lands on.
 struct Beam {
+    DistanceSensor m;
+    double heading;      // the IMU's, when the reading was taken, degrees
     double ox, oy, bx, by;
     double reading;
     bool xWall = false;  // the wall is one that gives x (the left or right one)
-    double toWall = 0;   // how far away the wall should be
+    double toWall = 0;   // how far away the wall should be (nearest in the cone)
+    double rx = 0, ry = 0;  // the ray in the cone that found it
+    double lean = 0;     // inches the reading changes per radian of heading
 };
 
 // Looks along one sensor's beam from where the robot thinks it was when the
 // reading was taken. False if the reading can't be used: the beam isn't near
 // square to a wall, or something could be in its way before the wall.
 bool plan(const DistanceSensor& m, double x, double y, double heading, double reading, Beam& b) {
+    double imuHeading = heading;
+    heading += headingFix;
     double h = heading * M_PI / 180, a = (heading + m.facing) * M_PI / 180;
-    b = {m.x * std::cos(h) + m.y * std::sin(h), -m.x * std::sin(h) + m.y * std::cos(h), std::sin(a), std::cos(a),
+    b = {m, imuHeading, m.x * std::cos(h) + m.y * std::sin(h), -m.x * std::sin(h) + m.y * std::cos(h), std::sin(a), std::cos(a),
          reading};
     double sx = x + b.ox, sy = y + b.oy;
     bool& xWall = b.xWall;
     double& toWall = b.toWall;
-    toWall = wallDistance(sx, sy, b.bx, b.by, xWall);
-    double offSquare = std::acos(std::fmin(1.0, std::fabs(xWall ? b.bx : b.by))) * 180 / M_PI;
-    if (offSquare > MAX_OFF_SQUARE_DEG) return false;
+    bool middleXWall;
+    wallDistance(sx, sy, b.bx, b.by, middleXWall);
+    double incidence = std::acos(std::fmin(1.0, std::fabs(middleXWall ? b.bx : b.by))) * 180 / M_PI;
+    if (incidence > MAX_INCIDENCE_DEG) return false;
+    toWall = coneDistance(sx, sy, a, xWall, b.rx, b.ry);
+    // d(reading)/d(heading): the found ray's distance is (distance to the wall) / cos(its angle to square)
+    double c = std::fabs(xWall ? b.rx : b.ry);
+    b.lean = toWall * std::sqrt(std::fmax(0.0, 1 - c * c)) / std::fmax(c, 0.2);
     // The back sensor is 7.95 in up and the toggles 10.7 in: from further
     // out than BACK_TOGGLE_RANGE_IN its beam catches a toggle, if it lands on one.
     if (m.facing == 180 && toWall > BACK_TOGGLE_RANGE_IN) {
@@ -169,14 +234,18 @@ bool plan(const DistanceSensor& m, double x, double y, double heading, double re
     return true;
 }
 
-// Makes each guess count for more the better it explains the reading.
-// shiftX, shiftY: how far the robot has moved since the reading was taken.
-void weigh(const Beam& b, double shiftX, double shiftY) {
-    double noise = NOISE_IN + NOISE_PER_IN * b.reading;
+// Makes each guess count for more the better it explains the reading, with its own heading correction.
+// shiftX, shiftY: how far the robot has moved since the reading was taken; turnDps: how fast it is turning.
+void weigh(const Beam& b, double shiftX, double shiftY, double turnDps) {
+    double timing = std::fabs(turnDps) * TIMING_S * M_PI / 180;  // radians the heading may be off by the reading's time
+    double noise = std::hypot(NOISE_IN + NOISE_PER_IN * b.reading, b.lean * timing);
     for (Particle& p : cloud) {
-        double sx = p.x - shiftX + b.ox, sy = p.y - shiftY + b.oy;
+        double h = (b.heading + p.dh) * M_PI / 180, a = (b.heading + p.dh + b.m.facing) * M_PI / 180;
+        double sx = p.x - shiftX + b.m.x * std::cos(h) + b.m.y * std::sin(h);
+        double sy = p.y - shiftY - b.m.x * std::sin(h) + b.m.y * std::cos(h);
         bool xWall;
-        double off = (b.reading - wallDistance(sx, sy, b.bx, b.by, xWall)) / noise;
+        double rx, ry;
+        double off = (b.reading - coneDistance(sx, sy, a, xWall, rx, ry)) / noise;
         p.weight *= MISFIT + std::exp(-0.5 * off * off);
     }
 }
@@ -200,7 +269,7 @@ void resample() {
     double pointer = uniform() / PARTICLES, sum = old[0].weight;
     for (int i = 0, k = 0; i < PARTICLES; i++, pointer += 1.0 / PARTICLES) {
         while (sum < pointer && k < PARTICLES - 1) sum += old[++k].weight;
-        cloud[i] = {old[k].x, old[k].y, 1.0 / PARTICLES};
+        cloud[i] = {old[k].x, old[k].y, 1.0 / PARTICLES, old[k].dh};
     }
 }
 
@@ -241,7 +310,7 @@ void step() {
     double heading = getInertialHeading(), left = getLeftRotationDegree(), right = getRightRotationDegree();
     if (driven > JUMP_IN) {
         // The position was just set from something solid (setPose()).
-        spreadAround(x_pos, y_pos);
+        spreadAround(x_pos, y_pos);  // the heading corrections stay: the IMU is the same IMU
         for (Pose& p : history) p = {x_pos, y_pos, heading};
         last = {x_pos, y_pos, heading, left, right};
         spreadX = spreadY = START_SPREAD_IN;
@@ -276,9 +345,13 @@ void step() {
         driven = std::hypot(dx, dy);
     }
     double noise = MOTION_NOISE_IN + MOTION_NOISE_PER_IN * driven + slip;
+    double turnedDeg = std::fabs(imuTurn) * 180 / M_PI;
+    double headingNoise = HEADING_PER_TURN * turnedDeg + HEADING_WALK_DEG;
+    headingSpread = std::fmin(10.0, std::hypot(headingSpread, headingNoise));
     for (Particle& p : cloud) {
         p.x += dx + gaussian(noise);
         p.y += dy + gaussian(noise);
+        p.dh += gaussian(headingNoise);
     }
     // The robot's centre can't be nearer a wall than half its width: a position past that is odometry run on by
     // wheels spinning against something, and the wall is the nearest place it can be
@@ -306,9 +379,13 @@ void step() {
         const Pose& then = history[LAG_TICKS];
         Beam b;
         if (!plan(m, then.x, then.y, then.heading, reading, b)) continue;
-        // How far out the position looks along that wall's axis.
-        double off = (b.toWall - reading) * (b.xWall ? b.bx : b.by);
+        // How far out the position looks along that wall's axis (along the ray in the cone that found the wall)
+        double toward = b.xWall ? b.rx : b.ry;  // signed: which way along the axis the wall is
+        double off = (b.toWall - reading) * toward;
         double mayBeOut = std::clamp(RELOCATE_SIGMAS * (b.xWall ? spreadX : spreadY), RELOCATE_MIN_IN, RELOCATE_MAX_IN);
+        // Something in the beam only ever makes a reading shorter (a piece knocked out of its place is on no list):
+        // a reading shorter than the wall may move the position no more than RELOCATE_MIN_IN
+        if (reading < b.toWall) mayBeOut = RELOCATE_MIN_IN;
         if (std::fabs(off) > LOST_IN && std::fabs(off) < mayBeOut) {
             double place = (b.xWall ? then.x : then.y) + off;
             bool same = std::fabs(off - sensor.off) < 1 || std::fabs(place - sensor.place) < 1;
@@ -328,7 +405,7 @@ void step() {
         } else {
             sensor.count = 0;
         }
-        weigh(b, x_pos - then.x, y_pos - then.y);
+        weigh(b, x_pos - then.x, y_pos - then.y, odom_turn_rate_dps);
         // A wall tells the robot its place along one axis: x for the left and right walls.
         if (b.xWall) tellsX = true;
         else tellsY = true;
@@ -339,11 +416,24 @@ void step() {
     }
     if (tellsX || tellsY) resample();
 
-    double meanX = 0, meanY = 0;
+    double meanX = 0, meanY = 0, meanDh = 0, total = 0;
     for (const Particle& p : cloud) {
         meanX += p.x * p.weight;
         meanY += p.y * p.weight;
+        meanDh += p.dh * p.weight;
+        total += p.weight;
     }
+    if (total > 0) {
+        meanX /= total;
+        meanY /= total;
+        meanDh /= total;
+    }
+    if (tellsX || tellsY) {
+        double var = 0;
+        for (const Particle& p : cloud) var += p.weight / total * (p.dh - meanDh) * (p.dh - meanDh);
+        headingSpread = std::fmax(0.05, std::sqrt(var));
+    }
+    headingFix = meanDh;
     // Along an axis the sensors spoke for, ease the position toward the guesses.
     // Along one they didn't, keep the guesses centred on the odometry.
     if (tellsX) movePosition(true, std::clamp(GAIN * (meanX - x_pos), -MAX_STEP_IN, MAX_STEP_IN));
@@ -360,7 +450,8 @@ void loop() {
         bool on = enabled;
         Pose now{x_pos, y_pos, getInertialHeading()};
         if (on && !wasOn) {  // a new auton
-            spreadAround(now.x, now.y);
+            headingSpread = HEADING_START_DEG;
+            spreadAround(now.x, now.y, true);
             for (Pose& p : history) p = now;
             last = {now.x, now.y, now.heading, getLeftRotationDegree(), getRightRotationDegree()};
             for (Sensor& sensor : sensors) sensor = {};
@@ -370,7 +461,7 @@ void loop() {
         }
         if (!on && wasOn) {
             say("MCL: %d readings used, moved the position %+.2f in in x and %+.2f in in y in all (%d in one go); "
-                "the wheels slipped %.1f in (%d steps), taken back out %.1f in\n", readingsUsed, movedX, movedY, relocations, slipTotal, slips, slipFixed);
+                "the wheels slipped %.1f in (%d steps), taken back out %.1f in; heading correction %+.2f deg\n", readingsUsed, movedX, movedY, relocations, slipTotal, slips, slipFixed, headingFix.load());
         }
         wasOn = on;
         if (on) {

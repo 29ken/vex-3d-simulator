@@ -203,6 +203,7 @@ struct TrackerState { double deg = 0, rpm = 0; };
 std::map<int32_t, TrackerState>& trackers() { static std::map<int32_t, TrackerState> m; return m; }
 
 struct Reading { double ready_ms, mm; uint32_t stamp; };
+double BEAM_HALF_DEG = 14;  // the distance sensors' cone, either side of the middle, degrees. ESTIMATE (SIM3D_BEAM_HALF_DEG)
 struct DistanceState { DistanceMount mount{}; bool mounted = false; double mm = 9999; uint32_t stamp = 0; double next_sample = 0; std::deque<Reading> queue; };
 std::map<int32_t, DistanceState>& distances() { static std::map<int32_t, DistanceState> m; return m; }
 
@@ -837,9 +838,19 @@ void stepSensors() {
       dir[i] = R[3 * i] * dir_local[0] + R[3 * i + 1] * dir_local[1] + R[3 * i + 2] * dir_local[2];
     }
     mjtByte groups[mjNGROUP] = {1, 1, 0, 0, 0, 0};  // the field and the pieces, not the robot
-    int geom = -1;
-    double inches = mj_ray(m, d, from, dir, groups, 1, -1, &geom, nullptr);
-    if (inches < 0) inches = 1e9;
+    // A time-of-flight sensor sees a cone and reports the nearest thing in it: a fan of rays across the cone, level
+    // (BEAM_HALF_DEG either side; 0 = one ray down the middle, as before 2026-12-23)
+    double inches = 1e9;
+    const int fan = BEAM_HALF_DEG > 0 ? 4 : 0;
+    for (int k = -fan; k <= fan; k++) {
+      double r = fan ? BEAM_HALF_DEG * PI / 180 * k / fan : 0, c = std::cos(r), sn = std::sin(r);
+      double dl[3] = {dir_local[0] * c + dir_local[1] * sn, -dir_local[0] * sn + dir_local[1] * c, 0};
+      mjtNum ray[3];
+      for (int i = 0; i < 3; i++) ray[i] = R[3 * i] * dl[0] + R[3 * i + 1] * dl[1] + R[3 * i + 2] * dl[2];
+      int geom = -1;
+      double hit = mj_ray(m, d, from, ray, groups, 1, -1, &geom, nullptr);
+      if (hit >= 0 && hit < inches) inches = hit;
+    }
     if (world.realistic) inches = inches * 1.012 + gauss(0.15 + 0.01 * inches);
     double mm = inches * 25.4;
     ds.queue.push_back({now_ms + (world.realistic ? 40 : 0), (mm < 20 || mm > 2000) ? 9999 : mm, (uint32_t)now_ms});
@@ -1538,6 +1549,7 @@ void setup(const RobotSetup& robot_setup, const WorldSetup& world_setup, const B
   side_model_2d = side_model && std::strcmp(side_model, "2d") == 0;
   side_model_wheels = side_model && std::strcmp(side_model, "wheels") == 0;
   trace_every = envOr("SIM3D_TRACE", 0);
+  BEAM_HALF_DEG = setting("SIM3D_BEAM_HALF_DEG", BEAM_HALF_DEG);
   PAWL_DEG = setting("SIM3D_PAWL_DEG", PAWL_DEG);
   FLAP_PARK_DEG = setting("SIM3D_FLAP_PARK_DEG", FLAP_PARK_DEG);
   const char* sweep = std::getenv("SIM3D_FLAP_SWEEP");

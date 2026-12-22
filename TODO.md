@@ -231,16 +231,22 @@ behind the robot, looking toward the claw.
 - [ ] **Scales:** set the tape distance with left/right, park one sensor's lens
       that far from a wall, square to it, and wait 2 s. Put its "x" number in
       `SCALE_RIGHT` / `SCALE_BACK` / `SCALE_LEFT` in `include/mcl.hpp`.
-- [ ] **Can they see the walls, and at what angle?** The walls are clear plastic
-      at the sensors' height. Try each sensor at 6, 12, 24 and 36 in, and at 0,
-      10, 20, 25 and 30 degrees off square: the reading should be the distance
-      along the beam (tape from the lens to the wall along the way it points). If
-      readings go wrong below 12 degrees, lower `MAX_OFF_SQUARE_DEG` in
-      `src/sub/mcl.cpp`. If they stay right to 20 or 25, raising it lets the MCL
-      use more readings (it uses about 2%: the routes are within 12 degrees of
-      square only 15 to 45% of the time, 26 to 61% within 20). But in the 3D
-      simulator raising it made the position worse (an angled beam catches goals
-      and pieces more): raise it a step at a time and watch the runs.
+- [ ] **Can they see the walls, and at what angle? (the cone)** The MCL now
+      uses readings at any angle up to `MAX_INCIDENCE_DEG` (60) off square, and
+      takes a sensor to see a cone `BEAM_HALF_DEG` (14, a guess) either side of
+      where it points, reporting the nearest thing in it. Against a wall at an
+      angle that is the edge of the cone nearest square, not the middle. To
+      measure both: park one sensor's lens a known distance D from a wall,
+      square to it (tape, square to the wall), then turn the robot on the spot
+      by 0, 10, 20, 30, 40, 50 and 60 degrees (IMU) and write down the reading
+      at each. Do D = 12 and 24 in. While the cone's edge is still square or
+      past it (angle up to BEAM_HALF_DEG) the reading stays about D; past that
+      it is D / cos(angle - BEAM_HALF_DEG). Find the BEAM_HALF_DEG that fits
+      (the 3D simulator: `SIM3D_BEAM_HALF_DEG`) and put it in
+      `src/sub/mcl.cpp`, and `CONE_TAN` = tan of it. The angle where readings
+      jump about or go to 9999 is where the beam glances off: set
+      `MAX_INCIDENCE_DEG` 5 to 10 degrees under it. The walls are clear
+      plastic at the sensors' height, so this may well be lower than 60.
 - [ ] **Slip, driving normally:** run an auton with nothing in the way. The
       MCL's line at the end says "the wheels slipped N in (M steps)". On clean
       driving N should be under about 1 in; if it is more, the encoders and the

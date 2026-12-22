@@ -360,7 +360,7 @@ What changed:
    within 0.2 in of the truth in 71 of 76.
 
 Tried and left out: the MCL taking readings up to 20 or 25 degrees off square (worse: an angled beam catches goals
-and pieces more), turns with an acceleration limit (`turnProfiled`) and drive slew limits (no better over three
+and pieces more; the cause was pieces missing from its list, fixed in "The MCL at any angle" below), turns with an acceleration limit (`turnProfiled`) and drive slew limits (no better over three
 seeds), and pressing longer into a goal (later moves suffer more than the reset gains).
 
 What still keeps it over 3 in:
@@ -370,11 +370,47 @@ What still keeps it over 3 in:
   runs. Above, "Wall stacks have a bare cup touching them on each side"; the test is in `TODO.md`, section 3.
 - **Where no sensor sees a wall square on.** Running in to a wall stack (60 degrees off square, then 22) no
   sensor is within 12 degrees of square to a wall in range, so the position along that wall goes unchecked.
+  (Since fixed: the MCL now uses readings at any angle, below.)
 - **Driving into a goal.** It meets the goal at up to 40 in/s and the wheels count about 1.5 in more; the seat
   reset fixes that 0.2 s later.
 
 RW's own idea of where it is was little changed by these (off by 2.5 in on average, as before); the robot follows
 the plan better because it slides less and the resets it makes are right.
+
+### The MCL at any angle (2026-12-23, later still)
+
+The MCL used a reading only when its sensor was within 12 degrees of square to a wall, a quarter of the time or
+less. Now it uses one at any angle up to `MAX_INCIDENCE_DEG` (60): a wall reading tells one coordinate (x for the
+left and right walls) whatever the angle; the angle only makes it lean harder on the heading. `src/sub/mcl.cpp`:
+- **The cone.** A time-of-flight sensor reports the nearest thing in its cone, so at an angle to a wall it reads
+  the cone's edge nearest square, not the middle. The MCL matches each reading against the nearest wall over a fan
+  of rays across the cone, and the simulator's sensors are a fan of 9 rays too (`SIM3D_BEAM_HALF_DEG`, 14: a
+  guess, to be measured: `TODO.md`, section 4; 0 gives the one ray of before).
+- **The heading.** Each guess carries its own small correction to the IMU's heading, spread by every degree turned,
+  so the readings at an angle sort the heading out too. A reading counts for less the more it leans on the heading
+  and the faster the robot turns.
+- **What is in the way.** At an angle a beam crosses much more of the field before the wall. The MCL's list of
+  things in the way was missing half the Cup+Pins that stand on the field at the start, and each wall stack's two
+  neighbour cups, so angled readings off those were taken for the wall. All are on it now.
+- **Moving the position.** Three readings running that put the position out by inches move it there in one go, as
+  before, at any angle, but a reading shorter than the wall (which a piece knocked into the beam makes) may move it
+  no more than `RELOCATE_MIN_IN` (6). Moving it is along the ray that found the wall.
+
+The cone sensors make the old MCL a little worse (beams catch more), so the comparison is on them. 12 routes,
+seeds 4, 5 and 6 (36 runs; seeds 1 to 3 were used to tune):
+
+| | Old MCL | Any angle |
+|---|---|---|
+| RW's position off, averaged over the run | 2.95 in | 2.10 in |
+| Time RW's position is more than 3 in off | 34.8% | 25.5% |
+| RW's worst in a run, averaged | 6.9 in | 5.7 in |
+| True path's worst off the plan, averaged | 5.7 in | 4.6 in |
+| Time the true path is more than 3 in off the plan | 14.8% | 11.6% |
+
+Where it still goes over: after the robot is shoved or slides (a wall stack's press, a goal seat) where no sensor
+has a wall in range and clear of pieces (one runs into the wall stack, one has no wall within 60 in, one is past
+60 degrees), and when the robot is stuck with its wheels spinning (the odometry runs on; once the beams see the
+wall again the position comes back).
 
 ## What the runs showed (2026-12-22)
 

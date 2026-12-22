@@ -22,6 +22,7 @@
 #include "auton.hpp"
 #ifdef RW_SIM_PROS
 #include "rw/auton-selector.h"
+#include <cstdio>
 #include <cstdlib>
 #endif
 
@@ -357,7 +358,50 @@ void runAuton() {
 // RW's list holds 12, and there are 17 autons. It gets the twelve roller-claw
 // ones. To simulate an older route instead, set OLDER_ROUTES:
 //   OLDER_ROUTES=1 sh sim/run-sim.sh "Red Left 3" --start -62.61,-4.86,90
+// Wall stack bench (simulator only, WS_BENCH=1): the robot starts where --start puts it (give the same pose in
+// WS_POSE=x,y,heading), lift down and rollers pulling in, drives WS_IN inches straight ahead at WS_V volts, lifts and
+// backs out. The run's report says whether the claw took the stack.
+static void wallStackBench() {
+    double x = 0, y = 0, h = 0, in = 4, v = 4;
+    if (const char* p = std::getenv("WS_POSE")) std::sscanf(p, "%lf,%lf,%lf", &x, &y, &h);
+    if (const char* p = std::getenv("WS_IN")) in = std::atof(p);
+    if (const char* p = std::getenv("WS_V")) v = std::atof(p);
+    double lift = std::getenv("WS_LIFT") ? std::atof(std::getenv("WS_LIFT")) : LIFT_GRAB;
+    bool openFirst = std::getenv("WS_OPEN") != nullptr;
+    setPose(x, y, h);
+    liftTo(lift);
+    if (openFirst) clawRelease(); else clawGrab();
+    pros::delay(400);
+    if (const char* t = std::getenv("WS_TURN")) {  // turn on the spot to this heading first
+        turnToAngle(std::atof(t), 1000, true, 12);
+        if (const char* p = std::getenv("WS_AIM")) {  // then face this point (x,y)
+            double ax = 0, ay = 0;
+            std::sscanf(p, "%lf,%lf", &ax, &ay);
+            turnToPoint(ax, ay, 1, 600);
+        }
+    }
+    driveTo(in, 1500, true, v);
+    double pv = std::getenv("WS_PV") ? std::atof(std::getenv("WS_PV")) : v * 0.5;
+    int pms = std::getenv("WS_PMS") ? std::atoi(std::getenv("WS_PMS")) : 300;
+    double wig = std::getenv("WS_WIG") ? std::atof(std::getenv("WS_WIG")) : 0;
+    int wigMs = std::getenv("WS_WIGMS") ? std::atoi(std::getenv("WS_WIGMS")) : 100;
+    if (openFirst) clawGrab();
+    for (int t = 0, k = 0; t < pms; t += wigMs, k++) {
+        double d = (k % 2 ? -wig : wig);
+        driveChassis(pv + d, pv - d);
+        pros::delay(wigMs);
+    }
+    driveChassis(0, 0);
+    pros::delay(CLAW_PULL_IN_MS);
+    say("bench: claw %s\n", clawHasPiece() ? "has it" : "empty");
+    liftTo(LIFT_ALLIANCE_GOAL);
+    pros::delay(700);
+    driveTo(-8, 1500, true, 6);
+    pros::delay(500);
+}
+
 void registerSimAutons() {
+    if (std::getenv("WS_BENCH")) { addAuton("WS Bench", wallStackBench); return; }
     bool wantOlder = std::getenv("OLDER_ROUTES") != nullptr;
     for (int i = 1; i < autonCount; i++) {  // leaves out "None" (index 0)
         void (*run)() = autons[i].run;

@@ -29,6 +29,7 @@
   {"name": "SIM3D_PIN_G", "group": "Field and pieces", "label": "A pin weighs", "value": 100.79, "min": 40, "max": 200, "step": 1, "least": 5, "most": 2000, "unit": "g", "from": "CAD volume x 1.05 g/cm³", "measure": "kitchen scale"},
   {"name": "SIM3D_CUP_G", "group": "Field and pieces", "label": "A cup weighs", "value": 88.4, "min": 40, "max": 200, "step": 1, "least": 5, "most": 2000, "unit": "g", "from": "CAD volume x 1.05 g/cm³", "measure": "kitchen scale"},
   {"name": "SIM3D_IMU_ERROR", "group": "Sensors", "label": "IMU misses", "value": 0.4, "min": -3, "max": 3, "step": 0.1, "least": -20, "most": 20, "unit": "% of each turn", "from": "the 2D simulator's", "measure": "turn it 10 times by hand and read the IMU"},
-  {"name": "SIM3D_IMU_DRIFT", "group": "Sensors", "label": "IMU drifts", "value": 0.4, "min": -5, "max": 5, "step": 0.1, "least": -60, "most": 60, "unit": "deg a minute", "from": "the 2D simulator's", "measure": "leave it still for a minute"}
+  {"name": "SIM3D_IMU_DRIFT", "group": "Sensors", "label": "IMU drifts", "value": 0.4, "min": -5, "max": 5, "step": 0.1, "least": -60, "most": 60, "unit": "deg a minute", "from": "the 2D simulator's", "measure": "leave it still for a minute"},
+  {"name": "SIM3D_BEAM_HALF_DEG", "group": "Sensors", "label": "Distance sensors see a cone", "value": 14, "min": 0, "max": 30, "step": 1, "least": 0, "most": 45, "unit": "deg either side", "from": "a guess (the robot code's MCL assumes the same)", "measure": "the angle test in TODO.md, section 4: at 10 to 30 degrees to a wall a sensor reads the edge of its cone nearest square"}
  ]
 }
