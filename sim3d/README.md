@@ -307,8 +307,8 @@ These come after everything below and replace what it says about the claw's grip
 
 | | EKF with landmarks (default) | particle MCL, walls only |
 |---|---|---|
-| all 5 pins on their goals | 19 of 24 runs | 0 of 24 |
-| pins on goals | 106 of 120 | 62 of 120 |
+| all 5 pins on their goals | 20 of 24 runs | 0 of 24 |
+| pins on goals | 109 of 120 | 62 of 120 |
 | position error, mean / 90th percentile | 0.72 / 1.35 in | 1.53 / 2.83 in |
 | time within 1 in / 2 in | 74% / 98% | 30% / 76% |
 
@@ -335,7 +335,8 @@ What changed to get there:
   (`backOntoWallStackRun()` works out how far to reverse off the goal to be on it). The lift waits for the
   rollers to stall on the stack.
 - **Into a goal:** the goal is what stops the robot, at about 35 in/s. The robot bounces 0.1 to 0.2 in and
-  about 1 time in 10 lands with an aligner on the goal's base, which pivots the reverse off it. Ending the
+  about 1 time in 10 lands with an aligner on the goal's base, which pivots the reverse off it (`backAway()`
+  notices the turn and reverses 4 in more). Ending the
   path 1.5 in short instead placed far fewer pins (95 of 120), so the firm stop stays; with the lift over
   12 in up it comes in at 0.45 of top speed. The drive in also ends as soon as the goal has stopped the robot
   (it used to push on for 2 s when the position was an inch short: the "stuck at the goal").
