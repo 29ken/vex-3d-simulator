@@ -166,6 +166,7 @@ sh sim3d/run-sim3d.sh "Red Left 4" --start -62.61,-6.78,90
 |---|---|
 | Drive motor, IMU and distance sensor ports; wheel size; PID gains; feedforward; where each distance sensor sits on the robot | `src/rw-config.cpp` |
 | Lift, claw, ratchet motor ports; lift heights; driving feel; the test voltage cap (`TEST_VOLTAGE_MV`, **set to 0 before a match**) | `include/config.hpp` |
+| Slower autons for watching a route (`AUTON_SPEED`, **set to 1 before a match**) | `include/config.hpp` |
 | Lift tuning (gain, slowest speed, bottom limit) | `include/lift.hpp` |
 | How far a toggle flip turns the flaps | `flipToggle()` in `src/sub/toggle.cpp` |
 | Distance sensor scales (`SCALE_RIGHT` / `SCALE_BACK` / `SCALE_LEFT`) | `include/mcl.hpp` |

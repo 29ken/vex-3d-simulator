@@ -23,6 +23,10 @@ counts both from where they are when it starts.
 - [ ] **First drive at low power:** `TEST_VOLTAGE_MV` = 3000 in
       `include/config.hpp` caps every motor at 3 V. Try every button (README,
       "Controls"). **Set it back to 0 afterwards.**
+- [ ] **Autons slowed for watching:** `AUTON_SPEED` in `include/config.hpp` is
+      0.5 (half speed). Slowed, a route takes longer than 15 s, so run it in
+      Programming Skills mode (60 s). **Set it to 1 before a match**, and
+      before timing a route or tuning its speeds.
 - [ ] **Toggle ratchet, robot off:** raise the lift by hand and the flaps stay
       still (clicking); lower it and they turn. The other way round means the
       pawls are on backwards.

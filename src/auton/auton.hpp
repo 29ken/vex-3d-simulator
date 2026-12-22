@@ -119,6 +119,12 @@ constexpr Pt BOTTOM_TOGGLE_RIGHT_HALF{6, -WALL + ROBOT_BACK};  // the other half
 // feedforward measured on the real robot ("Cal: feedforward") before this means anything.
 constexpr double TOP_SPEED = 57;
 
+// AUTON_SPEED (config.hpp) slows every drive in the routes through these two and followPathThrough().
+// Volts for an RW move: as asked, up to AUTON_SPEED of the full 12.
+constexpr double cappedVolts(double volts) { return std::min(volts, 12 * AUTON_SPEED); }
+// A move's time limit in ms, made longer to match, so a slowed move isn't cut off before it arrives.
+constexpr double slowedLimit(double ms) { return ms / AUTON_SPEED; }
+
 // Sets where the robot is, grips the preload, flips the toggle and starts the lift up to `firstLift`.
 void startAtToggle(Pt robotCentre, double heading, double firstLift);
 // Picks up a loose Cup+Pin without stopping, then starts the lift up to `nextLift`.
@@ -155,6 +161,7 @@ int timeLimitMs(double inches);           // a safety time limit for driving tha
 double distanceTo(Pt fieldPoint);         // from the robot's centre, inches
 double degreesApart(double headingA, double headingB);  // 0 to 180
 double liftDegreesLeft(double target, double closeEnough);  // how far the lift is from being within closeEnough of target
+void turnToFaceSettled(Pt fieldPoint);    // turns on the spot to face a field point and stops there
 void waitForLift(double target, double closeEnough, int timeoutMs);
 constexpr double LIFT_SPEED_DPS = 1100;            // rough lift speed, degrees a second (1200 with no load). TODO: measure at practice
 constexpr double LIFT_CLOSE_ENOUGH_TO_SCORE = 40;  // degrees: within this the robot may drive onto the goal, the lift finishes on the way. TODO: practice

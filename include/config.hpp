@@ -9,6 +9,13 @@
 // screen shows "TEST" while it is on. 0 = no cap: set it to 0 before a match.
 inline constexpr int TEST_VOLTAGE_MV = 0;
 
+// Slows the driving in the autons, to watch a route with less wheel slip: 0.5 = no
+// faster than half of top speed, half the volts and half the acceleration. The
+// lift, the claw, the toggle and driver control are not slowed. The brain screen
+// shows "AUTON SLOWED" while it is on. 1 = full speed: set it to 1 before a match.
+inline constexpr double AUTON_SPEED = 0.5;
+static_assert(AUTON_SPEED >= 0.4 && AUTON_SPEED <= 1, "AUTON_SPEED goes from 0.4 to 1");
+
 // Cascade lift. If the two sides fight each other, flip the sign on one.
 inline constexpr std::int8_t LIFT_LEFT  = 9;
 inline constexpr std::int8_t LIFT_RIGHT = -1;

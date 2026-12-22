@@ -88,7 +88,7 @@ double distanceTo(Pt fieldPoint) { return std::hypot(fieldPoint.x - x_pos, field
 // How many degrees apart two headings are, 0 to 180.
 double degreesApart(double headingA, double headingB) { return std::fabs(std::remainder(headingA - headingB, 360.0)); }
 // A safety time limit for driving `inches`, ms. A move normally ends sooner, when it arrives.
-int timeLimitMs(double inches) { return static_cast<int>(600 + 30 * inches); }
+int timeLimitMs(double inches) { return static_cast<int>(slowedLimit(600 + 30 * inches)); }
 
 // The point `inches` ahead of `from` along `heading` (negative inches: behind it).
 static Pt pointAhead(Pt from, double heading, double inches) {
@@ -156,7 +156,8 @@ static void flipToggleToOurColour() {
 // RW's pathFromPoints() makes the curve and RW's followPath() drives it, slowing for bends by itself. A point
 // within 0.75 in of the one before is left out. RW slows for a slow point all the way from the point before it,
 // so when that is over 1.5 × SLOW_ONLY_NEAR back, an extra point keeps the speed until SLOW_ONLY_NEAR before
-// it (RW still brakes in time). Time limit: the path's length at 15 in/s, plus 1.5 s.
+// it (RW still brakes in time). AUTON_SPEED caps the top speed. Time limit: the path's length at 15 in/s, plus
+// 1.5 s (longer when AUTON_SPEED slows it).
 void followPathThrough(const std::vector<Waypoint>& points, bool backwards, bool stopAtEnd, double topSpeed) {
     std::vector<Waypoint> fieldPoints;
     fieldPoints.emplace_back(x_pos, y_pos, 1.0);
@@ -173,8 +174,8 @@ void followPathThrough(const std::vector<Waypoint>& points, bool backwards, bool
     }
     if (fieldPoints.size() < 2) return;
     Path path = pathFromPoints(fieldPoints);
-    double timeLimit = 1500 + path.length / 15 * 1000;
-    followPath(path, timeLimit, backwards, stopAtEnd, topSpeed);
+    double timeLimit = slowedLimit(1500 + path.length / 15 * 1000);
+    followPath(path, timeLimit, backwards, stopAtEnd, std::min(topSpeed, TOP_SPEED * AUTON_SPEED));
 }
 
 static double turnHeading = 0;                                     // turnToFace()'s heading (runAsync() takes no inputs)
@@ -187,10 +188,21 @@ void turnToFace(Pt routePoint) {
     Pt p = onField(routePoint);
     turnHeading = std::atan2(p.x - x_pos, p.y - y_pos) * 180 / M_PI;
     double toTurn = degreesApart(getInertialHeading(), turnHeading);
-    runAsync([] { turnToAngle(turnHeading, 900); });
+    runAsync([] { turnToAngle(turnHeading, slowedLimit(900), true, cappedVolts(12)); });
     waitUntilTurned(toTurn - TURN_STOP_EARLY_DEG);
     cancelMotion();
     logStep("turned");
+}
+
+// Turns on the spot to face `fieldPoint` (field coordinates) and stops there: RW's turnToPoint() (800 ms limit).
+// That one takes no voltage limit, so with AUTON_SPEED under 1 it is RW's turnToAngle() to the same heading.
+void turnToFaceSettled(Pt fieldPoint) {
+    if (AUTON_SPEED < 1) {
+        double heading = std::atan2(fieldPoint.x - x_pos, fieldPoint.y - y_pos) * 180 / M_PI;
+        turnToAngle(heading, slowedLimit(800), true, cappedVolts(12));
+    } else {
+        turnToPoint(fieldPoint.x, fieldPoint.y, 1, 800);
+    }
 }
 
 // Drives round a circle of `radius` inches at `volts` toward `routeHeading` (RW's curveCircle(), 1200 ms limit,
@@ -204,8 +216,8 @@ static void curveToHeading(double routeHeading, double radius, double volts, dou
     double toTurn = std::remainder(heading - getInertialHeading(), 360.0);  // degrees, + : clockwise
     curveHeading = heading + (toTurn > 0 ? aimPastDeg : -aimPastDeg);
     curveRadius = rightSide ? -radius : radius;
-    curveVolts = volts;
-    runAsync([] { curveCircle(curveHeading, curveRadius, 1200, true, curveVolts); });
+    curveVolts = cappedVolts(volts);
+    runAsync([] { curveCircle(curveHeading, curveRadius, slowedLimit(1200), true, curveVolts); });
     waitUntilTurned(std::fabs(toTurn) - stopEarlyDeg);
     cancelMotion();
     waitForMotion();
@@ -391,12 +403,12 @@ void grabWallStack(Pt stack, double nextLift, std::vector<Waypoint> through, dou
     logStep("to the wall stack");
 
     curveToHeading(grabHeading, side * WALL_SWING_RADIUS, WALL_SWING_VOLTS, WALL_SWING_STOP_EARLY_DEG, 0);
-    if (stoppedFacingRunIn) turnToAngle(onField(grabHeading), WALL_SQUARE_UP_MS);
+    if (stoppedFacingRunIn) turnToAngle(onField(grabHeading), slowedLimit(WALL_SQUARE_UP_MS), true, cappedVolts(12));
     driveChassis(0, 0);
     logStep("swung to face it");
 
     double push = std::clamp(distanceTo(onField(aim)) - stackAhead - WALL_PUSH_STOP_SHORT, 0.0, 2 * WALL_PUSH);  // from where the swing really ended, in
-    driveTo(push, WALL_PUSH_MS, true, WALL_PUSH_VOLTS);
+    driveTo(push, slowedLimit(WALL_PUSH_MS), true, cappedVolts(WALL_PUSH_VOLTS));
     driveChassis(0, 0);
     pros::delay(CLAW_PULL_IN_MS);
     bool gripped = clawHasPiece();  // the claw motor's current says it has the stack (never in the simulator)
@@ -444,13 +456,14 @@ void backOntoToggleAndFlip(Pt robotCentreAtToggle, double heading) {
     bool arcFits = towardTheLine && std::fabs(radius) >= TOGGLE_ARC_MIN_RADIUS && std::fabs(radius) <= TOGGLE_ARC_MAX_RADIUS;
     say("Toggle: %.1f in to the side, %.1f in out, %.1f deg to turn: straight back %.1f, arc radius %.1f%s\n", toTheSide, outFromWall, toTurn, straightFirst, radius, arcFits ? "" : " (no arc)");
     if (arcFits && straightFirst > TOGGLE_ROLLS_ON + 0.5) {
-        driveTo(-(straightFirst - TOGGLE_ROLLS_ON), timeLimitMs(straightFirst), KEEP_ROLLING, TOGGLE_STRAIGHT_VOLTS);
+        driveTo(-(straightFirst - TOGGLE_ROLLS_ON), timeLimitMs(straightFirst), KEEP_ROLLING, cappedVolts(TOGGLE_STRAIGHT_VOLTS));
     }
-    if (arcFits) curveToHeading(heading, radius, TOGGLE_ARC_VOLTS, TOGGLE_ARC_STOP_EARLY_DEG, CURVE_AIM_PAST_DEG);
+    double stopEarly = TOGGLE_ARC_STOP_EARLY_DEG * cappedVolts(TOGGLE_ARC_VOLTS) / TOGGLE_ARC_VOLTS;  // slowed by AUTON_SPEED, it turns less by itself
+    if (arcFits) curveToHeading(heading, radius, TOGGLE_ARC_VOLTS, stopEarly, CURVE_AIM_PAST_DEG);
     logStep("to the toggle");
 
     Pt intoWall = onField(pointAhead(robotCentreAtToggle, heading, -0.5));  // half an inch past, so it gets there
-    moveToPoint(intoWall.x, intoWall.y, -1, TOGGLE_REVERSE_MS, true, TOGGLE_REVERSE_VOLTS);
+    moveToPoint(intoWall.x, intoWall.y, -1, slowedLimit(TOGGLE_REVERSE_MS), true, cappedVolts(TOGGLE_REVERSE_VOLTS));
     driveChassis(-TOGGLE_PRESS_VOLTS, -TOGGLE_PRESS_VOLTS);
     pros::delay(TOGGLE_PRESS_MS);
     flipToggleToOurColour();
