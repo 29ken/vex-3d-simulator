@@ -1188,7 +1188,9 @@ void loadWorld() {
   mj_kinematics(m, d);
   int flaps_body = mj_name2id(m, mjOBJ_BODY, "flaps"), flap_count = 0;
   for (int b = 1; b < m->nbody; b++) {
-    if (b == robot_body || wheelSlice(b) || (m->body_geomnum[b] == 0 && !any_robot)) continue;
+    bool shaped = m->body_geomnum[b] > 0;  // its own shapes, or its flex wheels' slices (a claw roller has only those)
+    for (int c = b + 1; c < m->nbody && !shaped; c++) shaped = m->body_parentid[c] == b && wheelSlice(c);
+    if (b == robot_body || wheelSlice(b) || (!shaped && !any_robot)) continue;
     int up = b;
     while (up > 0 && up != robot_body) up = m->body_parentid[up];
     if (up != robot_body) continue;
