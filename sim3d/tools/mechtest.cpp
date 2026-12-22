@@ -43,6 +43,14 @@ void status(const char* what) {
     std::printf("\n");
   }
 }
+// How far each flap's tip is bent: the sum of its hinges
+void printBends() {
+  for (size_t i = 0; i < flap_joints.size(); i += flap_hinges) {
+    double bend = 0;
+    for (int h = 0; h < flap_hinges; h++) bend += deg(qpos(flap_joints[i + h]));
+    std::printf(" %s %4.0f", mj_id2name(m, mjOBJ_JOINT, flap_joints[i]), bend);
+  }
+}
 void flushEvents() {
   for (const std::string& e : events) std::printf("    event: %s\n", e.c_str());
   events.clear();
@@ -94,7 +102,7 @@ void flipTest() {
     if (std::fmod(now_ms - began, envOr("MECHTEST_EVERY", 100)) < 5) {
       status("ratchet -12 V");
       std::printf("%-34s          bends", "");
-      for (int j : flap_joints) std::printf(" %s %4.0f", mj_id2name(m, mjOBJ_JOINT, j), deg(qpos(j)));
+      printBends();
       if (std::getenv("MECHTEST_CONTACTS"))
         for (int i = 0; i < d->ncon; i++) {
           const mjContact& c = d->contact[i];
@@ -118,12 +126,24 @@ void flipTest() {
   wait(1200);
   status("after");
   std::printf("  flaps' bend (deg):");
-  for (int j : flap_joints) std::printf(" %s %.0f", mj_id2name(m, mjOBJ_JOINT, j), deg(qpos(j)));
+  printBends();
   std::printf("\n");
   for (Toggle& t : toggles)
     if (!t.faces.empty())
       std::printf("  toggle %s (%s): %s on top, turned %.1f deg, lifted %.3f in, seated %d\n", t.name.c_str(), t.wall.c_str(), toggleColourUp(t).c_str(),
                   t.turn_jnt >= 0 ? deg(qpos(t.turn_jnt)) : 0.0, t.lift_jnt >= 0 ? qpos(t.lift_jnt) : 0.0, toggleSeated(t) ? 1 : 0);
+  for (int i = 0; i < d->ncon; i++) {  // what still touches it
+    const mjContact& c = d->contact[i];
+    std::string g[2];
+    bool bar = false;
+    for (int k = 0; k < 2; k++) {
+      const char* gn = mj_id2name(m, mjOBJ_GEOM, c.geom[k]);
+      const char* bn = mj_id2name(m, mjOBJ_BODY, m->geom_bodyid[c.geom[k]]);
+      g[k] = std::string(bn ? bn : "?") + ":" + (gn ? gn : "?");
+      if (bn && std::string(bn) == "toggle_nx") bar = true;
+    }
+    if (bar) std::printf("    touching: %s / %s, %.3f in\n", g[0].c_str(), g[1].c_str(), c.dist);
+  }
   flushEvents();
 }
 
@@ -184,7 +204,8 @@ int main(int argc, char** argv) {
   WorldSetup world_setup;
   // Red Left's start: the robot's back on the -x wall at its toggle
   world_setup.start_x = -62.61;
-  world_setup.start_y = -6.78;
+  // MECHTEST_ALONG: how far along the wall the robot's middle is from the toggle's (the autons start at 4.86)
+  world_setup.start_y = -envOr("MECHTEST_ALONG", 4.86);
   world_setup.start_heading_deg = 90;
   world_setup.realistic = false;
   world_setup.time_limit_s = 1000;

@@ -78,15 +78,20 @@ ROLLER_DAMPING = 0.002      # ESTIMATE: kg in^2/s on each claw roller (small)
 FLAP_DAMPING = 0.05         # ESTIMATE: kg in^2/s on the toggle shaft (small)
 # The flaps are rubber (notebook p.244: rubber, "another layer of rubber", zip-ties) and must bend: their tips reach
 # 2.34 in from the toggle shaft, but a toggle's corner is 1.42 in from it when the robot's back is on the wall, so
-# a stiff flap can't get past. Each flap's free end (past the flapper's angle and flat bars, about 1.0 in) turns on
-# a sprung hinge where it leaves the metal.
-FLAP_STIFF = 0.05 * NM      # ESTIMATE: kg in^2/s^2 per radian, each flap's bending stiffness (two layers of 2 mm
-                            # rubber, E about 5 MPa: 2EI/L = 0.03; with the zip-ties 0.05). SIM3D_FLAP_STIFF (N m/rad)
-FLAP_BEND_DAMPING = 0.1     # ESTIMATE: kg in^2/s on each flap's bend (rubber's own damping, about 0.3 of critical)
-FLAP_BEND_DEG = 150         # ESTIMATE: how far a flap can fold either way before it lies on the metal
-FLAP_BEND_ARMATURE = 0.002  # kg in^2 on each flap's bend: numerical only. A 1 g flap end on a stiff spring rings faster
-                            # than the 1 ms step can follow (unstable above about 1 N m/rad); this slows it to well
-                            # under that up to 5 N m/rad, and changes nothing that happens slower than about 1 ms
+# a stiff flap can't get past. Each flap's free end (past the flapper's angle and flat bars, about 1.0 in) is a
+# bending beam: FLAP_HINGES sprung hinges, each at the middle of its share of the free length, so a small push on the
+# tip bends it as far as beam theory says (within 2% with 4 hinges). One hinge at the root isn't enough: the free end
+# is then a stiff 1 in plate, which wedged between its hinge and the toggle's bar like a strut and stalled the ratchet
+# motor. Rubber pushed end-on buckles and slips past.
+FLAP_HINGES = 4
+FLAP_STIFF = 0.05 * NM      # ESTIMATE: kg in^2/s^2 per radian, each flap's bending stiffness, 3EI/L: a weight W on its
+                            # tip lowers it by d = W L^2 / this. Two layers of 2 mm rubber, E about 5 MPa: 0.01 loose,
+                            # 0.05 bonded or zip-tied into one. SIM3D_FLAP_STIFF (N m/rad)
+FLAP_BEND_LAG = 0.0013      # ESTIMATE: s, each hinge's damping over its stiffness (rubber's own damping)
+FLAP_BEND_DEG = 75          # ESTIMATE: how far each hinge can fold (the rubber then lies on itself)
+FLAP_BEND_ARMATURE = 0.0005 # kg in^2 on each hinge: numerical only. A 0.3 g piece of flap on a stiff spring rings faster
+                            # than the 1 ms step can follow; this slows it to under that, and changes nothing that
+                            # happens slower than about 1 ms
 CLAW_DRAG = 0.1 * NM        # ESTIMATE: kg in^2/s^2, the friction between each pivot shaft and its arm's bearings (a
                             # shaft in a bearing flat, plus the chain): what swings the arms with the shaft (Ken's video
                             # ~/Downloads/IMG_0953.mov: the arms swing shut as the rollers start), and all that squeezes
@@ -460,13 +465,23 @@ def flap_split(p, parts):
     return a, d, inner, root, outer
 
 
-# Its two boxes: (bolted lo, hi), (free lo, hi)
-def flap_boxes(p, split):
+# Its bending free end: (where each hinge is along the flap, each hinge's piece lo, hi, the bolted part with the stub up
+# to the first hinge lo, hi). Hinges at the middle of each 1/FLAP_HINGES of the free length
+def flap_chain(p, split):
     a, d, inner, root, outer = split
-    b_lo, b_hi, f_lo, f_hi = p.lo.copy(), p.hi.copy(), p.lo.copy(), p.hi.copy()
-    b_lo[a], b_hi[a] = sorted((inner, root))
-    f_lo[a], f_hi[a] = sorted((root, outer))
-    return (b_lo, b_hi), (f_lo, f_hi)
+    step = (outer - root) / FLAP_HINGES
+    at = [root + (i + 0.5) * step for i in range(FLAP_HINGES)]
+
+    def box(x0, x1):
+        lo, hi = p.lo.copy(), p.hi.copy()
+        lo[a], hi[a] = sorted((x0, x1))
+        return lo, hi
+    return at, [box(x, y) for x, y in zip(at, at[1:] + [outer])], box(inner, at[0])
+
+
+# A flap's bodies: flap_l1 at its first hinge, then flap_l1_2, flap_l1_3... each on the one before
+def flap_names(name):
+    return [name] + [f"{name}_{i}" for i in range(2, FLAP_HINGES + 1)]
 
 
 # Convex hull (vertices, triangles facing out) of a point set
@@ -706,7 +721,7 @@ def simplified_meshes(cad, parts, budget):
 # Packs the drawing: groups of (follow, positions uint16 in the group's box, colours uint8, indices uint32)
 def render_asset(cad, parts, budget, json_path, flaps):
     small, worst = simplified_meshes(cad, parts, budget)
-    order = BODIES + sorted(n for n, _ in flaps.values()) + list(SPINS)
+    order = BODIES + sorted(b for n, _ in flaps.values() for b in flap_names(n)) + list(SPINS)
     groups = {g: ([], [], []) for g in order}
     base = {g: 0 for g in order}
     for p in parts:
@@ -714,10 +729,15 @@ def render_asset(cad, parts, budget, json_path, flaps):
         Vr = V @ p.X[:3, :3].T + p.X[:3, 3]
         pieces = [(p.follow, Vr, F)]
         if p.name in flaps:                                 # a flap: cut where it leaves the metal; its free end bends
-            name, (a, d, inner, root, outer) = flaps[p.name]
-            n, o = np.zeros(3), np.zeros(3)
-            n[a], o[a] = d, root
-            pieces = [(p.follow, *cut_mesh(Vr, F, o, -n)), (name, *cut_mesh(Vr, F, o, n))]
+            name, split = flaps[p.name]
+            a, d = split[:2]
+            pieces, rest = [], (Vr, F)
+            for owner, at in zip([p.follow] + flap_names(name), flap_chain(p, split)[0]):
+                n, o = np.zeros(3), np.zeros(3)
+                n[a], o[a] = d, at
+                pieces.append((owner, *cut_mesh(*rest, o, -n)))
+                rest = cut_mesh(*rest, o, n)
+            pieces.append((flap_names(name)[-1], *rest))
         for g, Vx, Fx in pieces:
             if len(Fx) == 0:
                 continue
@@ -849,8 +869,10 @@ def write_xml(path, shapes, mass, spin, notes, totals, flaps):
     w('      <geom type="cylinder" contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" rgba=".85 .85 .85 1"/>')
     w("    </default>")
     w('    <default class="flap">')
-    w("      <!-- The toggle's flaps and flappers. ESTIMATE: friction 1.0, rubber (notebook p.244) on plastic -->")
-    w('      <geom contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" rgba=".3 .3 .3 1"/>')
+    w("      <!-- The toggle's flaps and flappers. ESTIMATE: friction 1.0, rubber (notebook p.244) on plastic")
+    w("           (this priority is above the toggles', so its solref is what a flap on a toggle uses: stiff, like theirs.")
+    w("           With MuJoCo's default 0.02 a flap sank 0.3 in into the bar and stuck there) -->")
+    w(f'      <geom contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" solref="{STOP}" rgba=".3 .3 .3 1"/>')
     w("    </default>")
     w('    <default class="wheel">')
     w("      <!-- Frictionless (condim 1, and priority 3, above the tiles' 2, so the tiles' friction isn't used) -->")
@@ -1012,29 +1034,31 @@ def write_xml(path, shapes, mass, spin, notes, totals, flaps):
     w(f'        <joint name="flaps" type="hinge" pos="{vec(TOGGLE_AXIS)}" axis="1 0 0" frictionloss="{f(FLAP_DRAG, 3)}" damping="{f(FLAP_DAMPING)}"/>')
     w(f"        {inertial(mass['flaps'])}")
     geom_lines("flaps", "        ")
+    k = FLAP_STIFF * FLAP_HINGES / 3                        # each hinge: EI over its share of the length
     w(f"        <!-- The six rubber flaps. Each one's bolted end is on the flapper; its free end (past the angle and flat")
-    w(f"             bars) bends on a sprung hinge where it leaves the metal. ESTIMATE: stiffness {f(FLAP_STIFF, 2)} kg in^2/s^2")
-    w(f"             per radian ({f(FLAP_STIFF / NM, 3)} N m/rad), damping {f(FLAP_BEND_DAMPING)}, folding up to {FLAP_BEND_DEG} deg"
-      f" either way. The")
+    w(f"             bars) is a beam of {FLAP_HINGES} sprung hinges. ESTIMATE: stiffness 3EI/L {f(FLAP_STIFF, 2)} kg in^2/s^2 per radian")
+    w(f"             ({f(FLAP_STIFF / NM, 3)} N m/rad), so {f(k, 2)} on each hinge, each folding up to {FLAP_BEND_DEG} deg either way. The")
     w("             engine replaces the stiffness from SIM3D_FLAP_STIFF -->")
     for sh in shapes:
         if sh[0] != "flap":
             continue
         p = sh[4][0]
         name, split = flaps[p.name]
-        (b_lo, b_hi), (f_lo, f_hi) = flap_boxes(p, split)
         a = split[0]
-        if np.all(b_hi - b_lo > 1e-4):
-            w(f'        <geom name="{name}_root" class="flap" type="box" pos="{vec((b_lo + b_hi) / 2)}" size="{vec((b_hi - b_lo) / 2)}"/>')
-        at = (p.lo + p.hi) / 2
-        at[a] = split[3]
+        hinges, boxes, (b_lo, b_hi) = flap_chain(p, split)
+        w(f'        <geom name="{name}_root" class="flap" type="box" pos="{vec((b_lo + b_hi) / 2)}" size="{vec((b_hi - b_lo) / 2)}"/>')
         axis = "1 0 0" if a == 1 else "0 1 0"
-        w(f'        <body name="{name}">')
-        w(f'          <joint name="{name}" type="hinge" pos="{vec(at)}" axis="{axis}" stiffness="{f(FLAP_STIFF, 3)}" '
-          f'damping="{f(FLAP_BEND_DAMPING)}" armature="{f(FLAP_BEND_ARMATURE)}" limited="true" range="-{FLAP_BEND_DEG} {FLAP_BEND_DEG}"/>')
-        w(f"          {inertial(mass[name])}")
-        w(f'          <geom name="{name}" class="flap" type="box" pos="{vec((f_lo + f_hi) / 2)}" size="{vec((f_hi - f_lo) / 2)}"/>')
-        w("        </body>")
+        for i, (body, x, (lo, hi)) in enumerate(zip(flap_names(name), hinges, boxes)):
+            ind = "        " + "  " * i
+            at = (p.lo + p.hi) / 2
+            at[a] = x
+            w(f'{ind}<body name="{body}">')
+            w(f'{ind}  <joint name="{body}" type="hinge" pos="{vec(at)}" axis="{axis}" stiffness="{f(k, 3)}" '
+              f'damping="{f(k * FLAP_BEND_LAG)}" armature="{f(FLAP_BEND_ARMATURE)}" limited="true" range="-{FLAP_BEND_DEG} {FLAP_BEND_DEG}"/>')
+            w(f"{ind}  {inertial(mass[body])}")
+            w(f'{ind}  <geom name="{body}" class="flap" type="box" pos="{vec((lo + hi) / 2)}" size="{vec((hi - lo) / 2)}"/>')
+        for i in reversed(range(FLAP_HINGES)):
+            w("        " + "  " * i + "</body>")
     w("      </body>")
     w("    </body>")
     w("  </worldbody>")
@@ -1154,15 +1178,15 @@ def main():
     notes = weigh(cad, parts, vol)
     shapes = collision_shapes(cad, parts)
     flaps = {s[4][0].name: (s[5], flap_split(s[4][0], parts)) for s in shapes if s[0] == "flap"}
-    mass = {b: Mass() for b in BODIES + ["winch", "claw_shaft"] + [n for n, _ in flaps.values()]}
+    mass = {b: Mass() for b in BODIES + ["winch", "claw_shaft"] + [b for n, _ in flaps.values() for b in flap_names(n)]}
     spin = {"winch_armature": 0.0, "winch_armature_kg": 0.0, "ratchet_axle_parts": 0.0, "claw_shaft_right": 0.0}
     for p in parts:
         if p.name in flaps:                                 # a flap: its bolted end on the flapper, its free end bends
             name, split = flaps[p.name]
-            (b_lo, b_hi), (f_lo, f_hi) = flap_boxes(p, split)
-            free = abs(split[4] - split[3]) / abs(split[4] - split[2])
-            mass["flaps"] = mass["flaps"] + box_mass(p.kg * (1 - free), b_lo, b_hi)
-            mass[name] = mass[name] + box_mass(p.kg * free, f_lo, f_hi)
+            a, _, inner, root, outer = split
+            _, boxes, bolted = flap_chain(p, split)
+            for body, (lo, hi) in [("flaps", bolted)] + list(zip(flap_names(name), boxes)):
+                mass[body] = mass[body] + box_mass(p.kg * (hi[a] - lo[a]) / abs(outer - inner), lo, hi)
             continue
         ms = part_mass(p, props)
         mass[p.phys] = mass[p.phys] + ms
@@ -1210,7 +1234,7 @@ def main():
           f"{asset['triangles']:8d} {sum(p.kg for p in parts):7.3f}")
     print(f"\n{'MuJoCo body':14s} {'parts':>6s} {'kg':>7s}  centre of mass (in)   collision shapes")
     for b in ["robot", "winch", "stage1", "stage2", "carriage", "claw_shaft", "arm_l", "arm_r", "roller_l",
-              "roller_r", "flaps"] + sorted(n for n, _ in flaps.values()):
+              "roller_r", "flaps"] + sorted(b for n, _ in flaps.values() for b in flap_names(n)):
         n = sum(1 for p in parts if p.phys == b)
         ng = sum(1 for s in shapes if s[1] == b) + (4 if b == "robot" else 3 if b.startswith("roller") else 0)
         print(f"{b:14s} {n:6d} {mass[b].m:7.3f}  ({vec(mass[b].c, 2).replace(' ', ', ')}) {ng:6d}")
@@ -1233,7 +1257,7 @@ def main():
     print("\nflaps (free end past the flapper's metal, which bends):")
     for pname, (name, (a, d, inner, root, outer)) in sorted(flaps.items(), key=lambda kv: kv[1][0]):
         print(f"  {name:8s} along {'xy'[a]}: bolted {inner:+.3f}..{root:+.3f}, free {root:+.3f}..{outer:+.3f} "
-              f"({abs(outer - root):.3f} in), free end {mass[name].m * 1000:.1f} g")
+              f"({abs(outer - root):.3f} in, {FLAP_HINGES} hinges), past the first hinge {sum(mass[b].m for b in flap_names(name)) * 1000:.1f} g")
 
 
 if __name__ == "__main__":
