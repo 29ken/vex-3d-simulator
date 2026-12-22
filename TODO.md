@@ -223,10 +223,24 @@ behind the robot, looking toward the claw.
 - [ ] **Scales:** set the tape distance with left/right, park one sensor's lens
       that far from a wall, square to it, and wait 2 s. Put its "x" number in
       `SCALE_RIGHT` / `SCALE_BACK` / `SCALE_LEFT` in `include/mcl.hpp`.
-- [ ] **Can they see the walls?** The walls are clear plastic at the sensors'
-      height. Try each sensor at 6, 12, 24 and 36 in, and at 0, 10 and 20 degrees
-      off square. If readings go wrong below 12 degrees, lower
-      `MAX_OFF_SQUARE_DEG` in `src/sub/mcl.cpp`.
+- [ ] **Can they see the walls, and at what angle?** The walls are clear plastic
+      at the sensors' height. Try each sensor at 6, 12, 24 and 36 in, and at 0,
+      10, 20, 25 and 30 degrees off square: the reading should be the distance
+      along the beam (tape from the lens to the wall along the way it points). If
+      readings go wrong below 12 degrees, lower `MAX_OFF_SQUARE_DEG` in
+      `src/sub/mcl.cpp`. If they stay right to 20 or 25, raise it to there: that
+      matters more than anything else on this page. The MCL uses about 2% of the
+      readings, mostly because the routes spend most of their time more than 12
+      degrees off square (only 15 to 45% within it, 26 to 61% within 20).
+- [ ] **Slip, driving normally:** run an auton with nothing in the way. The
+      MCL's line at the end says "the wheels slipped N in (M steps)". On clean
+      driving N should be under about 1 in; if it is more, the encoders and the
+      IMU disagree in ordinary turns: raise `SLIP_IGNORE_DEG` in
+      `src/sub/mcl.cpp` until it is. Then push the robot by hand against a wall
+      while it drives: N should grow.
+- [ ] **Goal seats:** in a run's log, each score says "Goal seat:" and either
+      resets the position or says why not ("still moving", "RW had the claw",
+      "the MCL is sure"). Check a few against where the robot really was.
 - [ ] **Where the sensors sit:** with the robot's back flat on a wall, "back"
       should read about 5.7 in; with a side flat on it, that side should read
       about 2.2 in. Off by an inch or more: measure that sensor and correct its

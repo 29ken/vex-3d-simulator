@@ -49,10 +49,31 @@ constexpr double MAX_STEP_IN = 0.3;           // and never more than this
 // A wall reading that says the position is out by more than LOST_IN is beyond
 // what easing can fix (wheels spinning against a wall run the odometry on by
 // inches). If the sensor says the same thing RELOCATE_AFTER readings running,
-// and it is under RELOCATE_MAX_IN, the position is moved there in one go.
-// Further out than that, something else is in the beam: ignored.
-constexpr double LOST_IN = 2, RELOCATE_MAX_IN = 6;
+// and it is within how far out the position may be by now (below), the position
+// is moved there in one go. Further out than that, something else is in the
+// beam: ignored.
+constexpr double LOST_IN = 2;
 constexpr int RELOCATE_AFTER = 3;
+// How far out the position may be, along x and along y: it starts at
+// START_SPREAD_IN when the position is set, and grows by DRIFT_PER_IN of each
+// inch driven and by every inch the wheels slip (below). A wall reading along an
+// axis brings it back down. A relocation may move the position up to
+// RELOCATE_SIGMAS times it, but never less than RELOCATE_MIN_IN or more than
+// RELOCATE_MAX_IN. (Before 2026-12-23 that was a fixed 6 in, so once the
+// position was out by more than 6 in no wall could bring it back.)
+constexpr double DRIFT_PER_IN = 0.05;     // TODO: practice. The 3D simulator's runs drift 2-3 in in 40-60 in
+constexpr double RELOCATE_SIGMAS = 3;
+constexpr double RELOCATE_MIN_IN = 6, RELOCATE_MAX_IN = 30;
+constexpr double FIXED_SPREAD_IN = 1.0;   // how far out the position may be just after a wall has set it
+// Slip: RW's odometry takes the distance from the drive encoders and the turn
+// from the IMU. When the encoders say the robot turned more (or less) than the
+// IMU did, a side's wheels have slipped or spun: on the tiles, or lifted off them
+// on a goal's base or against a wall stack. The difference, in inches at the
+// wheels, counts as slip: the position may be out by that much more, and the
+// guesses spread by it. Under SLIP_IGNORE_DEG a step is the IMU's and the
+// encoders' own small differences.
+constexpr double SLIP_IGNORE_DEG = 1.0;   // per 30 ms step. TODO: practice (log it while driving normally)
+constexpr double ROBOT_HALF_WIDTH_IN = 6.0;  // the robot's centre is at least this far from any wall (V4 CAD: 12.28 in wide)
 
 // Everything on the field that can be in a beam's way, in field coordinates
 // (both alliances' sides), as circles. Goals 2.81 (the centre one 4.4, a guess),
@@ -80,6 +101,9 @@ struct Particle {
 };
 Particle cloud[PARTICLES];
 std::atomic<bool> enabled{false};
+// How far out the position may be along x and along y (above); read by scoreOnGoal() through mclUncertainty()
+std::atomic<double> spreadX{START_SPREAD_IN}, spreadY{START_SPREAD_IN};
+double slipTotal = 0, slipFixed = 0;  // inches of slip in this auton, and how far that moved the position back, for the line printed at its end
 
 // Small and fast random numbers (xorshift); the same every run.
 std::uint32_t randomState = 2463534242u;
@@ -182,7 +206,11 @@ struct Pose {
     double x, y, heading;
 };
 Pose history[LAG_TICKS + 1];  // the last few poses, newest first: readings are LAG_TICKS old
-Pose last;                    // the pose at the end of the last step
+// The pose and the drive encoders (motor degrees) at the end of the last step
+struct Last {
+    double x, y, heading, left, right;
+};
+Last last;
 
 // One sensor's readings: the last one (to know a new one), and for how many
 // running it has said the position is out: by about `off`, or (wheels slipping
@@ -194,7 +222,7 @@ struct Sensor {
 Sensor sensors[DISTANCE_SENSORS];
 
 // Totals for the line printed when an auton ends.
-int readingsUsed = 0, relocations = 0;
+int readingsUsed = 0, relocations = 0, slips = 0;
 double movedX = 0, movedY = 0;
 
 // Moves the robot's position along one axis, and the remembered poses with it.
@@ -208,18 +236,59 @@ void movePosition(bool xAxis, double by) {
 // with the robot, weigh them by the new readings, ease the position toward them.
 void step() {
     double dx = x_pos - last.x, dy = y_pos - last.y, driven = std::hypot(dx, dy);
+    double heading = getInertialHeading(), left = getLeftRotationDegree(), right = getRightRotationDegree();
     if (driven > JUMP_IN) {
         // The position was just set from something solid (setPose()).
         spreadAround(x_pos, y_pos);
-        for (Pose& p : history) p = {x_pos, y_pos, getInertialHeading()};
-        last = history[0];
+        for (Pose& p : history) p = {x_pos, y_pos, heading};
+        last = {x_pos, y_pos, heading, left, right};
+        spreadX = spreadY = START_SPREAD_IN;
         return;
     }
-    double noise = MOTION_NOISE_IN + MOTION_NOISE_PER_IN * driven;
+    // Slip: the encoders' turn against the IMU's, in inches at the wheels. Turning
+    // clockwise (+), the left wheels go further than the right ones.
+    double dLeft = (left - last.left) / 360.0 * wheel_distance_in, dRight = (right - last.right) / 360.0 * wheel_distance_in;
+    double imuTurn = (heading - last.heading) * M_PI / 180;
+    double slipIgnoreIn = SLIP_IGNORE_DEG * M_PI / 180 * distance_between_wheels / 2;
+    double slip = std::max(0.0, std::fabs((dLeft - dRight) / 2 - imuTurn * distance_between_wheels / 2) - slipIgnoreIn);
+    if (slip > 0) {
+        slipTotal += slip;
+        slips++;
+    }
+    // When the encoders say the robot turned more than the IMU did, a side spun. Given the IMU's turn, each side
+    // says how far the robot went; a spinning side says more than it went, so the smaller is taken, and when the
+    // two don't agree on the way (a turn on the spot that is stuck: one side spins forward, the other back) it
+    // went nowhere. RW's odometry took the two sides' average: take the difference back out, along the way the
+    // robot faces. (When the IMU turned more, something pushed the robot round, a goal or a wall: the wheels
+    // skidded sideways and the distance is still about right. Only the uncertainty grows.)
+    if (slip > 0 && std::fabs(dLeft - dRight) / 2 > std::fabs(imuTurn) * distance_between_wheels / 2) {
+        double byLeft = dLeft - imuTurn * distance_between_wheels / 2, byRight = dRight + imuTurn * distance_between_wheels / 2;
+        double forward = byLeft * byRight <= 0 ? 0 : (std::fabs(byLeft) < std::fabs(byRight) ? byLeft : byRight);
+        double fix = forward - (dLeft + dRight) / 2;
+        double h = (heading + last.heading) / 2 * M_PI / 180;
+        movePosition(true, fix * std::sin(h));
+        movePosition(false, fix * std::cos(h));
+        slipFixed += std::fabs(fix);
+        dx += fix * std::sin(h);
+        dy += fix * std::cos(h);
+        driven = std::hypot(dx, dy);
+    }
+    double noise = MOTION_NOISE_IN + MOTION_NOISE_PER_IN * driven + slip;
     for (Particle& p : cloud) {
         p.x += dx + gaussian(noise);
         p.y += dy + gaussian(noise);
     }
+    // The robot's centre can't be nearer a wall than half its width: a position past that is odometry run on by
+    // wheels spinning against something, and the wall is the nearest place it can be
+    double inside = field_half_size - ROBOT_HALF_WIDTH_IN;
+    if (std::fabs(x_pos) > inside) movePosition(true, std::clamp(x_pos, -inside, inside) - x_pos);
+    if (std::fabs(y_pos) > inside) movePosition(false, std::clamp(y_pos, -inside, inside) - y_pos);
+    for (Particle& p : cloud) {
+        p.x = std::clamp(p.x, -inside, inside);
+        p.y = std::clamp(p.y, -inside, inside);
+    }
+    spreadX = std::min(RELOCATE_MAX_IN, spreadX + DRIFT_PER_IN * std::fabs(dx) + slip);
+    spreadY = std::min(RELOCATE_MAX_IN, spreadY + DRIFT_PER_IN * std::fabs(dy) + slip);
 
     bool tellsX = false, tellsY = false;
     for (int i = 0; i < DISTANCE_SENSORS; i++) {
@@ -237,7 +306,8 @@ void step() {
         if (!plan(m, then.x, then.y, then.heading, reading, b)) continue;
         // How far out the position looks along that wall's axis.
         double off = (b.toWall - reading) * (b.xWall ? b.bx : b.by);
-        if (std::fabs(off) > LOST_IN && std::fabs(off) < RELOCATE_MAX_IN) {
+        double mayBeOut = std::clamp(RELOCATE_SIGMAS * (b.xWall ? spreadX : spreadY), RELOCATE_MIN_IN, RELOCATE_MAX_IN);
+        if (std::fabs(off) > LOST_IN && std::fabs(off) < mayBeOut) {
             double place = (b.xWall ? then.x : then.y) + off;
             bool same = std::fabs(off - sensor.off) < 1 || std::fabs(place - sensor.place) < 1;
             sensor.count = same ? sensor.count + 1 : 1;
@@ -248,6 +318,7 @@ void step() {
                     b.xWall ? 'x' : 'y', off);
                 movePosition(b.xWall, off);
                 for (Particle& p : cloud) (b.xWall ? p.x : p.y) += off;
+                (b.xWall ? spreadX : spreadY) = FIXED_SPREAD_IN;
                 sensor.count = 0;
                 relocations++;
                 continue;
@@ -259,6 +330,9 @@ void step() {
         // A wall tells the robot its place along one axis: x for the left and right walls.
         if (b.xWall) tellsX = true;
         else tellsY = true;
+        // ...so the position along it may be out by less now: a fifth of the way back down each reading
+        std::atomic<double>& spread = b.xWall ? spreadX : spreadY;
+        if (std::fabs(off) <= LOST_IN) spread = std::max(FIXED_SPREAD_IN, spread - 0.2 * (spread - FIXED_SPREAD_IN));
         readingsUsed++;
     }
     if (tellsX || tellsY) resample();
@@ -274,7 +348,7 @@ void step() {
     else for (Particle& p : cloud) p.x += x_pos - meanX;
     if (tellsY) movePosition(false, std::clamp(GAIN * (meanY - y_pos), -MAX_STEP_IN, MAX_STEP_IN));
     else for (Particle& p : cloud) p.y += y_pos - meanY;
-    last = {x_pos, y_pos, 0};
+    last = {x_pos, y_pos, heading, left, right};
 }
 
 void loop() {
@@ -286,14 +360,15 @@ void loop() {
         if (on && !wasOn) {  // a new auton
             spreadAround(now.x, now.y);
             for (Pose& p : history) p = now;
-            last = now;
+            last = {now.x, now.y, now.heading, getLeftRotationDegree(), getRightRotationDegree()};
             for (Sensor& sensor : sensors) sensor = {};
-            readingsUsed = relocations = 0;
-            movedX = movedY = 0;
+            readingsUsed = relocations = slips = 0;
+            movedX = movedY = slipTotal = slipFixed = 0;
+            spreadX = spreadY = START_SPREAD_IN;
         }
         if (!on && wasOn) {
-            say("MCL: %d readings used, moved the position %+.2f in in x and %+.2f in in y in all (%d in one go)\n",
-                readingsUsed, movedX, movedY, relocations);
+            say("MCL: %d readings used, moved the position %+.2f in in x and %+.2f in in y in all (%d in one go); "
+                "the wheels slipped %.1f in (%d steps), taken back out %.1f in\n", readingsUsed, movedX, movedY, relocations, slipTotal, slips, slipFixed);
         }
         wasOn = on;
         if (on) {
@@ -314,6 +389,13 @@ void mclEnable(bool on) {
         for (Thing& t : things) t.gone = false;
     }
     enabled = on;
+}
+
+double mclUncertainty() { return std::max(spreadX.load(), spreadY.load()); }
+
+void mclPositionSet(double spreadXIn, double spreadYIn) {
+    if (spreadXIn >= 0) spreadX = spreadXIn;
+    if (spreadYIn >= 0) spreadY = spreadYIn;
 }
 
 void mclTaken(double x, double y) {

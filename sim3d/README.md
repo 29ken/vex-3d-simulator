@@ -298,8 +298,7 @@ of the flaps turns the toggle two faces, to the other alliance's colour. Which i
 
 ## What the runs showed (2026-12-23)
 
-All 12 routes, before and after the sideways model and the claw's release changed (that day; nothing in the robot's
-code changed):
+All 12 routes, before and after the sideways model and the claw's release changed (the robot's code as it was):
 
 | | Before | After |
 |---|---|---|
@@ -307,21 +306,37 @@ code changed):
 | RW's position off, worst in each route | 26 to 52 in | 9.5 to 31 in |
 | RW's position off at the end | 19 to 52 in | 4 to 30 in |
 
-What still throws RW's position out, in order:
-1. **The MCL gets few readings it can use.** In Red Left 4 it used 24 of about 1300 (three sensors at 30 a second
-   for 15 s): the rest had the beam more than 12 degrees off square to a wall (369), nothing in range (363), under
-   1.5 or over 60 in (207), a goal or piece maybe in the beam (132), the back sensor's beam maybe on a toggle (112),
-   or the robot turning faster than 150 degrees a second (69). The routes face within 12 degrees of square 15 to 45%
-   of the time.
-2. **Once 6 in out, the MCL can't come back.** A wall reading saying the position is more than `RELOCATE_MAX_IN` (6 in)
-   out is taken to be something else in the beam and ignored. Tried at 24 in (in the simulator's copy only, not kept):
-   the error at the end fell in 7 of 12 routes, from 18 to 2.3 in (Red Solo AWP), 24 to 1.7 (Red Right 5), 18 to 2.2
-   (Red Right AWP) and 5.8 to 1.9 (Red Left 5); 3 routes didn't change.
-3. **Wheels turning while the robot doesn't move.** Off its line by 2 to 3 in, the robot's rear corner skids (0.125
-   in off the tiles) catch a goal's base (0.40 in tall), or its front rides up onto one; the wheels lose the tiles and
-   spin, and the odometry counts inches the robot never went (10 in at Red Left 5's first wall stack, 45 in at its
-   end). The MCL is the only thing that can notice.
-4. **`scoreOnGoal` setting RW's position to the goal's seat** when the robot isn't there (point 4 of the 2026-12-22 runs, below).
+What threw RW's position out after that, and what was done about it (the MCL and `scoreOnGoal`, in the
+simulator's copy of the robot's code, 2026-12-23):
+1. **Once 6 in out, the MCL couldn't come back.** A wall reading saying the position was more than 6 in out was
+   taken to be something else in the beam and ignored. Now the MCL keeps how far out the position may be along x and
+   along y: 0.75 in when set, growing by 5% of each inch driven and by every inch the wheels slip, brought down by
+   wall readings. A repeated wall reading may move the position up to 3 times that (6 to 30 in).
+2. **Wheels turning while the robot doesn't move.** Off its line by 2 to 3 in, the robot's rear corner skids (0.125
+   in off the tiles) catch a goal's base (0.40 in tall), or its front rides up onto one; a side's wheels lose the
+   tiles and spin, and the odometry counted inches the robot never went (75 in in Red Left 4's second wall stack).
+   Now, when the encoders say the robot turned more than the IMU did, the side that turned less is taken to be the
+   gripping one, and the rest is taken back out (nothing at all when the two sides go opposite ways, a stuck turn
+   on the spot). When the IMU turned more (a goal or a wall turned the robot), only the uncertainty grows. The
+   position never goes nearer a wall than 6 in (half the robot's width): RW once had it 59 in past one.
+3. **`scoreOnGoal` set RW's position to the goal's seat when the robot wasn't there.** Now it doesn't if the robot
+   was still moving in the last 50 ms of its press onto the goal (nothing stopped it), or if the MCL is sure of the
+   position to 2 in and the seat is further than that from it. Of 30 jumps of RW's position (resets and the MCL
+   moving it in one go) in the 12 routes, 28 made it nearer the truth.
+
+| RW's position off, all 12 routes | Before the MCL changes | After |
+|---|---|---|
+| Worst in a route, the mean of the 12 (seeds 1, 2, 3) | 18.4, 29.8, 20.3 in | 7.5, 8.9, 10.6 in |
+| At the end, the mean | 13.9, 27.8, 16.9 in | 4.1, 5.0, 4.5 in |
+| Worst of all | 31, 63, 46 in | 12, 14, 16 in |
+
+Still to come: **the MCL gets few readings it can use.** In Red Left 4 it used 24 of about 1300 (three sensors at
+30 a second for 15 s): the rest had the beam more than 12 degrees off square to a wall (369), nothing in range
+(363), under 1.5 or over 60 in (207), a goal or piece maybe in the beam (132), the back sensor's beam maybe on a
+toggle (112), or the robot turning faster than 150 degrees a second (69). The routes face within 12 degrees of
+square 15 to 45% of the time, within 20 degrees 26 to 61%. Whether the sensors read right on the field's clear
+walls at 20 or 25 degrees is a practice test (`TODO.md`, section 4); the simulator's sensor is a ray, so it can't
+say. The new numbers (`DRIFT_PER_IN`, `SLIP_IGNORE_DEG`, `SEATED_STOPPED_WITHIN`) are estimates too.
 
 ## What the runs showed (2026-12-22)
 

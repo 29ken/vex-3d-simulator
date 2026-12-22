@@ -13,6 +13,10 @@ constexpr double SCORE_AIM_PAST = 0.5;                // aims the claw this far 
 constexpr double SCORE_PRESS_VOLTS = 3;               // light press onto the goal while the claw lets go
 constexpr double GOAL_FROM_CENTRE_WHEN_SEATED = 6.0;  // goal's centre ahead of the robot's when seated, in. CAD: 5.82-6.23. TODO: measure
 constexpr double SEATED_ONLY_WITHIN = 3.0;            // no reset on the goal if RW had the claw further than this from it, in
+constexpr double SEATED_STOPPED_WITHIN = 0.3;         // no reset if the robot still moved this far in the press's last SEATED_CHECK_MS: nothing stopped it, in
+constexpr int SEATED_CHECK_MS = 50;                   // (pressing at SCORE_PRESS_VOLTS with nothing in the way, it rolls at about 15 in/s)
+constexpr double SEAT_TRUST_MCL_WITHIN = 2.0;         // no reset if the MCL is this sure of the position and the seat is further than this from it, in
+constexpr double SEAT_GOOD_TO_IN = 1.0;               // how far out the position may be just after a reset from the goal, in. TODO: practice
 
 constexpr double BACK_AWAY_SPEED = 30;         // straight reverse off the goal, in/s; any faster and it runs past the end
 constexpr double BACK_AWAY_PATH_SPEED = 42;    // reverse path after the straight, in/s
@@ -52,6 +56,7 @@ constexpr int TOGGLE_REVERSE_MS = 750;            // time limit for that reverse
 constexpr double TOGGLE_PRESS_VOLTS = 4;          // press onto the wall, held through the flip
 constexpr int TOGGLE_PRESS_MS = 40;               // pressing before the flapper starts
 constexpr double TOGGLE_SQUARE_WITHIN_DEG = 4;    // position reset from the wall only if this square to it
+constexpr double FIXED_SPREAD_ON_WALL_IN = 0.5;  // how far out the distance from the wall may be just after that reset, in
 
 constexpr double TURN_STOP_EARLY_DEG = 4;  // turnToFace() is cut off this far before its heading
 constexpr int HOLD_STILL_MS = 100;         // stopAndHold()'s hold
@@ -293,8 +298,12 @@ void grabLoosePiece(Pt piece, double nextLift, std::vector<Waypoint> through) {
 // past the goal because RW's path follower stops up to 1 in short. While the claw lets go the robot presses
 // lightly onto the goal, at no cost in time, as the reset below is only right with the aligner against the
 // goal's base. Then, seated, x and y are reset from the goal's known place (GOAL_FROM_CENTRE_WHEN_SEATED; the
-// IMU gives the heading), unless RW had the claw more than SEATED_ONLY_WITHIN from the goal on arrival: then it
-// probably isn't seated.
+// IMU gives the heading), unless it probably isn't seated, or the distance sensors know better:
+//  - RW had the claw more than SEATED_ONLY_WITHIN from the goal on arrival;
+//  - the robot is still moving at the end of the press (SEATED_STOPPED_WITHIN in its last SEATED_CHECK_MS): nothing
+//    stopped it, so it isn't against the goal;
+//  - the MCL is sure of the position to SEAT_TRUST_MCL_WITHIN (a wall reading not long ago) and the seat is
+//    further than that from it.
 void scoreOnGoal(Pt goal, double liftHeight, std::vector<Waypoint> through) {
     liftTo(liftHeight);
 
@@ -316,17 +325,27 @@ void scoreOnGoal(Pt goal, double liftHeight, std::vector<Waypoint> through) {
     Pt claw = pointAhead({x_pos, y_pos}, getInertialHeading(), CLAW_REACH);  // where RW has the claw
     Pt goalOnField = onField(goal);
     double clawMissOnArrival = std::hypot(claw.x - goalOnField.x, claw.y - goalOnField.y);
+    auto wheelsInches = [] { return (getLeftRotationDegree() + getRightRotationDegree()) / 2 / 360.0 * wheel_distance_in; };
     driveChassis(SCORE_PRESS_VOLTS, SCORE_PRESS_VOLTS);
-    pros::delay(CLAW_LET_GO_MS);
+    pros::delay(CLAW_LET_GO_MS - SEATED_CHECK_MS);
+    double nearEnd = wheelsInches();
+    pros::delay(SEATED_CHECK_MS);
+    double pressMoved = std::fabs(wheelsInches() - nearEnd);
     driveChassis(0, 0);
 
+    double heading = getInertialHeading();
+    Pt centre = pointAhead(onField(goal), heading, -GOAL_FROM_CENTRE_WHEN_SEATED);
+    double seatFromRw = std::hypot(centre.x - x_pos, centre.y - y_pos), sure = mclUncertainty();
     if (clawMissOnArrival > SEATED_ONLY_WITHIN) {
         say("Goal seat: RW had the claw %.1f in from the goal, no reset\n", clawMissOnArrival);
+    } else if (pressMoved > SEATED_STOPPED_WITHIN) {
+        say("Goal seat: still moving %.1f in in the press's last %d ms, so not against the goal: no reset\n", pressMoved, SEATED_CHECK_MS);
+    } else if (sure < SEAT_TRUST_MCL_WITHIN && seatFromRw > SEAT_TRUST_MCL_WITHIN) {
+        say("Goal seat: %.1f in from where the MCL is sure to %.1f in the robot is: no reset\n", seatFromRw, sure);
     } else {
-        double heading = getInertialHeading();
-        Pt centre = pointAhead(onField(goal), heading, -GOAL_FROM_CENTRE_WHEN_SEATED);
         say("Goal seat: (%.2f, %.2f) -> (%.2f, %.2f)\n", x_pos, y_pos, centre.x, centre.y);
         setPose(centre.x, centre.y, heading);
+        mclPositionSet(SEAT_GOOD_TO_IN, SEAT_GOOD_TO_IN);
     }
     logStep("release");
     say("Scored on %s\n", goal.name);
@@ -479,6 +498,8 @@ void backOntoToggleAndFlip(Pt robotCentreAtToggle, double heading) {
         Pt corrected = onField(onLeftOrRightWall ? Pt{robotCentreAtToggle.x, robot.y} : Pt{robot.x, robotCentreAtToggle.y});
         say("Back on the wall: (%.2f, %.2f) -> (%.2f, %.2f)\n", x_pos, y_pos, corrected.x, corrected.y);
         setPose(corrected.x, corrected.y, getInertialHeading());
+        // The wall gives the distance from it, not the place along it
+        mclPositionSet(onLeftOrRightWall ? FIXED_SPREAD_ON_WALL_IN : -1, onLeftOrRightWall ? -1 : FIXED_SPREAD_ON_WALL_IN);
     }
     logStep("toggle");
 }
