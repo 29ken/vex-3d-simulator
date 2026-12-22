@@ -97,6 +97,7 @@ const double DRIVE_FRICTION_V = 0.4;    // volts of the motor's push lost to fri
 const double WHEEL_RADIUS = 1.375;      // 2.75 in omni wheels
 // V5 motors. 11W: 2.1 N m stall torque with the 100 rpm cartridge, 2.5 A current limit. 5.5W: about half.
 const double NM = 1550.0031;            // kg in^2 / s^2 per N m (this simulator works in inches)
+const double LBF = 175.13;              // kg in / s^2 per pound of force
 const double STALL_11W_100RPM = 2.1 * NM;
 const double STALL_55W_200RPM = 0.5 * NM;  // VEX: "maximum torque is 0.5 Nm"
 // A 5.5W motor's push at 12 V, from VEX's page on it ("maximum power is 5.5W", "maximum torque is 0.5 Nm", 200 rpm, "free
@@ -129,6 +130,11 @@ double FLAP_STIFF = 0;  // the flaps' bending stiffness, from robot.xml (ESTIMAT
 double CLAW_DRAG = 0;
 // The rollers' one-way lock: how far a roller can turn back before it catches (ESTIMATE)
 const double ROLLER_BACKLASH = 3 * 3.14159265358979323846 / 180;
+// How far the claw's flex wheels squash: pounds per inch, pressed on the whole rim of a 0.5 in wide wheel (a thinner one in
+// proportion). ESTIMATE, not measured: Ken's video, a Cup+Pin holding the wheels' axles 4.2 to 4.6 in apart, fits about 4 to
+// 15. In the auton starts the preload stays put from 4 to 10. SIM3D_WHEEL_STIFF.
+double WHEEL_STIFF = 7;
+const double WHEEL_DAMP_KG = 0.01;       // ESTIMATE: the rubber damps this much weight on a slice without ringing
 // The claw's backstop: the front face of its polycarbonate plate, this far ahead of the robot's centre (CAD)
 const double CLAW_BACKSTOP_Y = 4.653;
 // What counts as the claw holding a piece: touching both arms (their rollers or frames) for this long, and let go
@@ -226,6 +232,11 @@ std::vector<std::array<double, 4>> mech_cad_quat;
 int arm_body[2] = {-1, -1};
 std::vector<int> flap_joints;                // the flaps' bending hinges (robot.xml flap_*: a chain of them in each flap)
 int flap_hinges = 1;                         // how many hinges each flap has
+// Whether this body is a slice of a flex wheel (softenWheels()): no other body on a robot has two slides
+bool wheelSlice(int b) {
+  int j = m->body_jntadr[b];
+  return m->body_jntnum[b] == 2 && m->jnt_type[j] == mjJNT_SLIDE && m->jnt_type[j + 1] == mjJNT_SLIDE && m->body_rootid[b] == robot_body;
+}
 int arm_side_of_body(int b);             // 0 left arm (or its roller), 1 right, -1 neither
 
 struct Piece {
@@ -1177,7 +1188,7 @@ void loadWorld() {
   mj_kinematics(m, d);
   int flaps_body = mj_name2id(m, mjOBJ_BODY, "flaps"), flap_count = 0;
   for (int b = 1; b < m->nbody; b++) {
-    if (b == robot_body || (m->body_geomnum[b] == 0 && !any_robot)) continue;
+    if (b == robot_body || wheelSlice(b) || (m->body_geomnum[b] == 0 && !any_robot)) continue;
     int up = b;
     while (up > 0 && up != robot_body) up = m->body_parentid[up];
     if (up != robot_body) continue;
@@ -1441,6 +1452,7 @@ void adoptMainThread() {
 }
 
 void setupV4();
+void softenWheels();
 void startOnField();
 void setup(const RobotSetup& robot_setup, const WorldSetup& world_setup, const BeliefSource& belief_source) {
   robot = robot_setup;
@@ -1460,9 +1472,24 @@ void setup(const RobotSetup& robot_setup, const WorldSetup& world_setup, const B
   const char* sweep = std::getenv("SIM3D_FLAP_SWEEP");
   flaps_sweep_down = !(sweep && std::strcmp(sweep, "up") == 0);
   loadWorld();
+  WHEEL_STIFF = envOr("SIM3D_WHEEL_STIFF", WHEEL_STIFF);
+  softenWheels();
   if (any_robot) setupAny();
   else setupV4();
   startOnField();
+}
+
+// A robot's flex wheels: each is cut into slices (build-robot.py, wheel_slices()), and each slice is a body that slides
+// sideways on its shaft (two sliding joints) against springs, so a wheel squashes where something presses on it
+void softenWheels() {
+  for (int b = 1; b < m->nbody; b++) {
+    if (!wheelSlice(b)) continue;
+    double k = WHEEL_STIFF * LBF * 2 * m->geom_size[3 * m->body_geomadr[b] + 1] / 0.5;  // kg/s^2
+    for (int j = m->body_jntadr[b]; j < m->body_jntadr[b] + 2; j++) {
+      m->jnt_stiffness[j] = k;
+      m->dof_damping[m->jnt_dofadr[j]] = 2 * std::sqrt(k * WHEEL_DAMP_KG);
+    }
+  }
 }
 
 void setupV4() {

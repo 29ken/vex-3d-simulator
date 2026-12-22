@@ -418,7 +418,10 @@ def shapes_of(model):
         n = slug(recognise.tidy(u.name))[:40]
         used[n] = used.get(n, 0) + 1
         return n if used[n] == 1 else '%s_%d' % (n, used[n])
-    model.bends = {}
+    model.bends, model.slices = {}, []
+    # At most 64 slices or so on a robot with many wheels, so that its runs stay quick
+    wide = sum(units[i].s1 - units[i].s0 for G in robot.groups if id(G) not in model.in_train for i in G.members if units[i].kind == 'wheel')
+    thick = max(v4.WHEEL_SLICE, wide / 64)
     for G in robot.groups:
         if id(G) in model.in_train:
             continue
@@ -437,7 +440,15 @@ def shapes_of(model):
                     out.append((part, H if key == 'root' else bend['name'], 'box', (bend[key].mean(0), bend['frame'], np.ptp(bend[key] @ bend['frame'].T, axis=0) / 2), 'soft'))
                 continue
             if u.kind == 'wheel':
-                out.append((name(u), H, 'cylinder', (u.c + (u.s0 + 0.01) * u.u, u.c + (u.s1 - 0.01) * u.u, u.r), 'roller'))
+                # In slices that squash one by one, each a body on springs (build-robot.py, wheel_slices())
+                n, s0, s1 = name(u), u.s0 + 0.01, u.s1 - 0.01
+                light = min(1.0, 0.6 * u.body.m / max(v4.WHEEL_KG * (s1 - s0) * u.r ** 2, 1e-9))     # not heavier than the wheel
+                for k, (a, b) in enumerate(v4.wheel_slices(s0, s1, thick)):
+                    s, sm = '%s_%d' % (n, k + 1), v4.slice_mass(u.c + (a + b) / 2 * u.u, u.u, b - a, u.r)
+                    sm = Body(sm.m * light, sm.c, sm.I * light)
+                    model.mass[id(H)] = model.mass[id(H)] + Body(-sm.m, sm.c, -sm.I)
+                    model.slices.append((H, s, sm, u.u, u.r))
+                    out.append((s, s, 'cylinder', (u.c + a * u.u, u.c + b * u.u, u.r), 'roller'))
                 continue
             if u.kind == 'standoff' or u.kind == 'shaft':
                 if size[2] < 3.5 or (u.kind == 'shaft' and G.is_rotor):
@@ -613,6 +624,7 @@ def write_xml(folder, model, shapes, source):
                 lines.append(pad + '    ' + inertial(b['mass']))
                 lines.extend(pad + '    ' + g for g in geoms.get(b['name'], []))
                 lines.append(pad + '  </body>')
+        lines.extend(pad + '  ' + v4.slice_body(s, sm, u, r, geoms[s][0]) for H, s, sm, u, r in model.slices if H is G)
         for j in model.joints:
             if model.body_of(j.G.parent) is G:
                 body(j.G, pad + '  ')
@@ -625,11 +637,11 @@ def write_xml(folder, model, shapes, source):
         js = list(e)
         if len(js) == 2:                                # the bigger-coefficient joint follows the other
             a, b = sorted(js, key=lambda k: -abs(e[k]))
-            equal.append('    <joint name="gear%d" joint1="%s" joint2="%s" polycoef="0 %.8g 0 0 0" solref="%s"/>' % (n + 1, a, b, -e[b] / e[a], STOP))
+            equal.append('    <joint name="gear%d" joint1="%s" joint2="%s" polycoef="0 %.8g 0 0 0" solref="%s" solimp="%s"/>' % (n + 1, a, b, -e[b] / e[a], STOP, v4.GEAR_SOLIMP))
         else:
             # Three joints or more (a chain along an arm that swings): a tendon held at 0. As two limits with a hair of
             # slack between them, since MuJoCo's tendon equalities don't work with sleeping field pieces
-            tendons.append(fixed('gear%d' % (n + 1), e, ' limited="true" range="-0.001 0.001" solreflimit="%s"' % STOP))
+            tendons.append(fixed('gear%d' % (n + 1), e, ' limited="true" range="-0.001 0.001" solreflimit="%s" solimplimit="%s"' % (STOP, v4.GEAR_SOLIMP)))
     for n, l in enumerate(robot.loops):
         a, b = (model.names[id(model.body_of(l[k]))] for k in 'ab')
         equal.append('    <connect name="pin%d" body1="%s" body2="%s" anchor="%s" solref="%s"/>' % (n + 1, a, b, vec(l['point']), STOP))
@@ -655,7 +667,7 @@ def write_xml(folder, model, shapes, source):
 <mujoco model="robot">
   <default>
     <default class="r_frame"><geom contype="2" conaffinity="5" group="2" friction="0.3" solref="%s" rgba=".7 .7 .72 1"/></default>
-    <default class="r_roller"><geom contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" rgba=".85 .85 .85 1"/></default>
+    <default class="r_roller"><geom contype="2" conaffinity="5" group="2" friction="%s" condim="3" priority="2" solref="%s" rgba=".85 .85 .85 1"/></default>
     <default class="r_soft"><geom contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" rgba=".3 .3 .3 1"/></default>
     <default class="r_drive"><geom type="sphere" contype="32" conaffinity="16" condim="1" priority="3" group="2" rgba=".1 .1 .1 1"/></default>
   </default>
@@ -675,7 +687,7 @@ def write_xml(folder, model, shapes, source):
 %s
   </actuator>
 </mujoco>
-''' % (source.replace('--', '- -'), model.total.m, vec(model.total.c, 2), STOP, '\n'.join(assets), '\n'.join(lines), '\n'.join(tendons), '\n'.join(equal), '\n'.join(acts))
+''' % (source.replace('--', '- -'), model.total.m, vec(model.total.c, 2), STOP, num(v4.WHEEL_GRIP), STOP, '\n'.join(assets), '\n'.join(lines), '\n'.join(tendons), '\n'.join(equal), '\n'.join(acts))
     for tag in ('tendon', 'equality', 'actuator', 'asset'):
         xml = xml.replace('  <%s>\n\n  </%s>\n' % (tag, tag), '')
     open(os.path.join(folder, 'robot.xml'), 'w').write(xml)

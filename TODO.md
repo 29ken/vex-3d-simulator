@@ -144,8 +144,12 @@ picker.
       claw isn't the size of "V4 Roller Claw (draft from photos)":
       - [ ] pivot shaft to roller shaft, middle to middle (CAD 3.90 in, the video
             looks like 2.65)
-      - [ ] each flex wheel's middle above the tiles, lift down (CAD 1.44, 3.76 and
-            6.86 in; the video looks like 2.1, 5.0 and 6.8)
+      - [ ] between the flex wheels on one shaft, middle to middle (CAD 3.1 in top
+            to middle and 2.3 in middle to lowest; IMG_5754.mov looks like 3.6 and
+            1.6)
+      - [ ] how soft a flex wheel is: press one on a kitchen scale until it reads
+            2 lb and measure how far the rim squashes (the 3D simulator guesses
+            0.3 in: `SIM3D_WHEEL_STIFF`)
       - [ ] between the two roller shafts, the claw shut and fully open (the video:
             about 3.0 and 6.2 in)
 - [ ] **One auton grab of a loose Cup+Pin**, with `grabLoosePiece` as the routes
@@ -157,10 +161,9 @@ picker.
       other alliance's colour. If the real one does that, flip with less voltage.
 - [ ] **Does a pin slide down in the claw?** Take a standing pin off the tiles,
       mark on the pin where the rollers touch it, raise the lift and drive a
-      little. In the 3D simulator the pin slides about 1.3 in down and tilts about
-      15 degrees (its claw has the CAD's wheel heights, which look wrong), so at `LIFT_ALLIANCE_GOAL` its tip is about level with the
-      alliance goal's rim when it is let go: it drops in only when the claw is
-      within about 0.3 in of the goal's middle. If the real one slides too, a
+      little. Ken says the real claw holds the preload properly (2026-12-22). In
+      the 3D simulator it now slides about 0.15 in and leans about 5 degrees
+      (before a fix there, about 1.3 in and up to 19 degrees). If the real one does slide, a
       higher `LIFT_ALLIANCE_GOAL` gives more room.
 - [ ] **Letting go of a Cup+Pin:** grip one, lift it, open the claw over a goal.
       Does it let go at once? In the one 3D run where the claw took a Cup+Pin,

@@ -95,6 +95,7 @@ Set before the command, e.g. `SIM3D_SIDE_GRIP=0.3 sh sim3d/run-all.sh`:
 | `SIM3D_SIDE_MODEL=2d` | off | Sideways, the 2D simulator's small skid instead (see below) |
 | `SIM3D_LIFT_IDLE=hold` | off | The lift holds its height at 0 V instead of sinking (see below) |
 | `SIM3D_CLAW_DRAG` | 0.06 | N·m: the pivot shafts' drag in the arms' bearings, which swings the arms shut |
+| `SIM3D_WHEEL_STIFF` | 7 | Pounds per inch: how hard the claw's flex wheels are to squash |
 | `SIM3D_CLAW_OPEN_DEG` | 30.8 | How far each claw arm opens, from the CAD's pose (wheels' axles 6.2 in apart) |
 | `SIM3D_CLAW_SHUT_DEG` | 0 | Where each claw arm stops when shut (0: the CAD's pose, axles 2.34 in apart; 4.9: 3.0 in, as in Ken's video) |
 | `SIM3D_PAWL_DEG` | 30 | The ratchet's click, degrees of the axle |
@@ -208,7 +209,7 @@ wheels. `sh sim3d/tools/mechtest.sh intake` repeats the video and prints both.
 | Wheels spinning in, nothing in it | 400 rpm | 0 (stalled) | 405 |
 | Arms swing shut in | 0.1 s | 0.18 s | 0.13 s |
 | Motor current, nothing in it | not known | 989 mA: `claw.cpp` took it for a grip (over 900) | 680 mA |
-| Loose Cup+Pin at 45 in/s, up to 1.2 in off centre | - | taken 1 of 7, kept 0 | taken 7 of 7, kept 5 |
+| Loose Cup+Pin at 45 in/s, up to 1.2 in off centre | - | taken 1 of 7, kept 0 | taken 7 of 7, kept 7 |
 | The same at 10 to 35 in/s, up to 1 in off | - | - | taken 14 of 15, kept 13 |
 
 What was wrong: the arms opened 80 degrees (a guess), and too much friction on a motor modelled too weak made the empty
@@ -217,14 +218,39 @@ robot's code wasn't changed.
 
 **The CAD's claw isn't the real one's size** ("V4 Roller Claw (draft from photos)"). In the video:
 - The arms look about 2.65 in from pivot to roller (2.5 to 2.8), not 3.90.
-- The middle wheel sits about 1.2 in higher and the lowest about 0.6 in higher (1.1 to 1.5, and 0.4 to 0.9).
+- The wheels are spaced differently: one above the arm, two below it. From Ken's second video (IMG_5754.mov), scaled by the
+  wheels: top to middle about 3.6 in, middle to lowest about 1.6 in; the CAD has 3.1 and 2.3. (An earlier version of this
+  page gave wheel heights off the tiles from the first video. They were wrong: the claw was held by hand, not on the lift.)
 
-The heights matter: a pin is a double cone, widest at its middle, 3.25 in up. The real wheels sit above and below that and
-trap it. The CAD's middle wheel sits just above it, on the slope, and squeezes the pin down: here a held pin still slides
-about 1.3 in and tilts about 15 degrees as the lift starts. The video's heights alone fix that on the bench but drop the pin
-in the routes, because the arms are still too long. All of it together also moves the backstop and `CLAW_REACH`, so it waits
-for a ruler (`TODO.md`, section 3). Until then the arms shut to the CAD's pose, not to the real 3.0 in: with the CAD's long
-arms a stop there let 4 of 36 preloads go, and this one 0 of 36.
+The size waits for a ruler (`TODO.md`, section 3). Until then the arms shut to the CAD's pose, not to the real 3.0 in: with
+the CAD's long arms a stop there let 4 of 36 preloads go, and this one 0 of 36.
+
+**Why the preload wouldn't stay in the claw** (fixed later on 2026-12-22). The real claw holds it; here it slid about 1.3 in and
+leaned up to 19 degrees as the lift started. Not the wheels' height, as this page said before, but two mistakes in the simulator:
+- **The front distance sensor was fixed to the robot, not to the lift** (the V4 model only). In the CAD its screws go through
+  the claw mount, and it sticks out 0.1 in through a window in the backstop plate. Left behind as the lift rose, it dragged on
+  the pin. The app's builder had this right.
+- **The flex wheels were hard.** A pin is widest at a ring round its middle, 0.65 in tall with sloping sides. A hard wheel
+  touches it at an edge and slips off. Each wheel is now four slices on springs, so it folds over the ring (`wheel_slices()` in
+  `build-robot.py`; how soft is `WHEEL_STIFF` in `engine3d.cpp`, or `SIM3D_WHEEL_STIFF`). A slice can give 0.41 in, up to the
+  wheel's solid hub (CAD).
+
+| The four Left/Right starts, at 2.05 s | Slid down | Leaned |
+|---|---|---|
+| Before | 1.18 to 1.43 in | 3 to 19 deg |
+| Only the sensor moved | 0.88 to 1.12 in | 18 to 23 deg |
+| Only the wheels soft | 0.37 to 0.93 in | 0 to 25 deg |
+| Both | 0.13 to 0.16 in | 4 to 6 deg |
+
+The rubber is an ESTIMATE: 7 lb per inch and a friction of 2.0. The preload stays put from 4 to 10 lb per inch, and with a
+friction of 1.5 to 2.5; at 12 lb per inch and 1.5, or at 1.0, it slides 0.8 to 0.9 in in half the starts. A Cup+Pin puts the
+wheels' axles 4.35 in apart; in the video they are 4.2 to 4.6. `TODO.md`, section 3, has how to measure the softness.
+
+Loose Cup+Pins: at 45 in/s all 7 are carried off (5 before); at 8 to 25 in/s, 23 of 27 (25 before): the four missed are at
+8 in/s, 0.9 in or more off centre.
+
+The claw's gears and chains were soft too (MuJoCo's couplings are, most of all on light parts): the right pivot shaft ran up to
+16 degrees behind the left one. They are stiff now (`GEAR_SOLIMP`); the preload stays put either way.
 
 In the replay one spoke of each claw wheel is painted orange (the real ones are plain). The wheels have 6 spokes alike and
 turn 40 degrees between two pictures at 1x, so plain ones look like they roll slowly backwards, as they do in the video. The
@@ -241,7 +267,8 @@ claw motor always reads 500 mA, so it never feels a grip, and its "Scored" means
 these runs are the first test of the grabs. Both set-ups run the same robot code.
 1. **The claw takes the preload** in every route: it pulls it to 6.33 in ahead of the robot's centre, and the
    motor stalls.
-2. **The preload at its goal.** As the lift rises the pin slides about 0.9 in down the claw and tilts about 18
+2. **The preload at its goal.** (From before the claw held it: "Why the preload wouldn't stay in the claw", above. It now
+   slides about 0.15 in and tilts about 5 degrees.) As the lift rises the pin slides about 0.9 in down the claw and tilts about 18
    degrees, so at `LIFT_ALLIANCE_GOAL` its tip is about level with the goal's rim as it leaves the claw (0.04 in
    below it, measured in Red Left 4; the report's "bottom", the lowest point of a pin 1.6 in in radius, reads 0.07
    to 1.18 in too low). Let go 0.31 in off the goal's middle, it drops in (the three Red Left routes); 0.6 to 2.6
@@ -281,8 +308,8 @@ these runs are the first test of the grabs. Both set-ups run the same robot code
      14.91 s and Red Left 4 needed 0.1 to 0.7 s more. In the 2D simulator Red Solo AWP finishes with 0.17 s to
      spare.
    - With all of the above removed (the switch off, the cups beside the stack gone, the aligners raised), the
-     claw took the first wall stack in 1 of 2 runs and carried it to the goal. The rollers are rigid here; real
-     flex wheels squeeze and may hold better.
+     claw took the first wall stack in 1 of 2 runs and carried it to the goal. The rollers were rigid
+     then; they squash now ("The claw").
 5. **The start's toggle flips to the route's colour and ends seated in all 12 routes, in both set-ups** (rewritten
    later on 2026-12-22; before, none did). The bar swings 146 to 163 degrees and drops back onto its seat at 120. In 6
    of the 24 runs, all with the 2D skid, the next colour is on top for 0.15 s on the way. With the 2D skid the second

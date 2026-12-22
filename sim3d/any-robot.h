@@ -442,7 +442,7 @@ void setupAny() {
   loadWiring(model_dir + "/wiring.txt");
   // SIM3D_BEND: how stiff the rubber parts that bend are, times build_any.py's estimate
   double bend = envOr("SIM3D_BEND", 1);
-  for (int j = 0; j < m->njnt; j++) if (m->jnt_stiffness[j] > 0 && m->body_rootid[m->jnt_bodyid[j]] == robot_body) m->jnt_stiffness[j] *= bend;
+  for (int j = 0; j < m->njnt; j++) if (m->jnt_stiffness[j] > 0 && m->body_rootid[m->jnt_bodyid[j]] == robot_body && !wheelSlice(m->jnt_bodyid[j])) m->jnt_stiffness[j] *= bend;
   // Drive motors nobody wired: the code's left and right ports in order
   for (int side = 0; side < 2; side++) {
     std::vector<int32_t> ports = side ? robot.right_ports : robot.left_ports;
@@ -510,7 +510,7 @@ void traceAny() {
   std::fprintf(stderr, "       ");
   for (const AnyTrain& t : any_trains) std::fprintf(stderr, " %s %.1f rad/s", t.name.c_str(), t.w);
   for (int b = 1; b < m->nbody; b++) {
-    if (m->body_rootid[b] != robot_body || b == robot_body) continue;
+    if (m->body_rootid[b] != robot_body || b == robot_body || wheelSlice(b)) continue;
     int j = m->body_jntadr[b];
     std::fprintf(stderr, "  %s %.2f", mj_id2name(m, mjOBJ_BODY, b), m->jnt_type[j] == mjJNT_SLIDE ? qpos(j) : qpos(j) * 180 / PI);
   }

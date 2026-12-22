@@ -111,6 +111,9 @@ PAWL_DAMPING = 0.005        # ESTIMATE: kg in^2/s between the ratchet axle and t
 GEARBOX_11W = 0.02 * NM     # ESTIMATE: kg in^2/s^2, the friction of an unpowered 11 W motor's gears turned from its
                             # output (two on the winch: the lift's weight, about 0.17 N m there, still lowers it)
 GEARBOX_55W = 0.01 * NM     # ESTIMATE: the same for a 5.5 W motor (the ratchet motor on the axle, the claw motor)
+# Gears and chains keep their ratio. MuJoCo's couplings are soft, and softest on light parts: with its default solimp the
+# right pivot shaft (almost no inertia) ran up to 16 deg behind the left one it is geared to.
+GEAR_SOLIMP = "0.999 0.9999 0.001"
 STOP = "0.004 1"            # ESTIMATE: solref of the lift's, ratchet's and arms' stops, the string and the couplings: stiffer
                             # than MuJoCo's default 0.02 so the lift sits within 0.01 in of its bottom stop (4 steps)
 
@@ -275,6 +278,8 @@ def assign(p):
         y = p.centre[1]
         p.follow = p.phys = "robot" if y < STAGE_Y[0] else "stage1" if y < STAGE_Y[1] else \
             "stage2" if y < STAGE_Y[2] else "carriage"
+    elif path.startswith("V4 Distance Sensors:1") and p.centre[1] > 3:
+        p.follow = p.phys = "carriage"                      # the front one: its screws go through the claw mount's channel
     elif path.startswith("0.375 OD Spacer"):
         p.follow = p.phys = "carriage"                      # the 18 loose spacers join the carriage to the claw mount
     elif path.startswith("V4 Roller Claw (draft from photos):1"):
@@ -383,6 +388,48 @@ def part_mass(p, props):
     R, t = p.X[:3, :3], p.X[:3, 3]
     k = p.kg / v                                    # kg per in^3 (the mesh's own unit inertia is per unit density)
     return Mass(p.kg, R @ c + t, k * (R @ I @ R.T))
+
+
+# A flex wheel, from a to b (in) along its shaft, as slices of its rubber. A pin is widest at a ring round its middle, 0.65 in
+# tall with sloping sides, wider than a wheel is thick. One hard cylinder touches it at an edge and pushes the pin off; rubber
+# folds over the ring and stays. So each slice slides sideways on the shaft against springs (the engine sets how stiff:
+# WHEEL_STIFF) and squashes on its own. They are bodies, not just soft shapes: those sank into the ring, and an open claw kept
+# the pin stuck between two slices.
+WHEEL_SLICE = 0.125         # in
+WHEEL_KG = 0.024            # ESTIMATE: the rubber that moves, per inch along the shaft, of a wheel 1 in in radius
+WHEEL_GRIP = 2.0            # ESTIMATE: friction of the soft rubber on plastic. The preload stays put from 1.5 to 2.5 (WHEEL_STIFF
+                            # 4 to 7); at 1.0 it slides 0.8 in in half the starts, and Ken's real claw holds it
+WHEEL_HUB = 0.42            # the wheel's solid hub, and its rim's inside, in radii (CAD: six thin spokes between them): the rim
+WHEEL_RIM = 0.83            # can only squash that far
+
+
+def wheel_slices(a, b, thick=WHEEL_SLICE):
+    n = max(1, round((b - a) / thick))
+    return [(a + (b - a) * i / n, a + (b - a) * (i + 1) / n) for i in range(n)]
+
+
+# A slice's Mass: the wheel's axis runs through c along the unit vector u; it is thick in along u and r in radius
+def slice_mass(c, u, thick, r):
+    kg, u = WHEEL_KG * thick * r * r, np.array(u, float)
+    along = np.outer(u, u)
+    return Mass(kg, c, kg * (r * r / 2 * along + (r * r / 4 + thick * thick / 12) * (np.eye(3) - along)))
+
+
+# The V4 rollers' wheels, robot-frame heights (CAD): two 2 in Flex Wheels 30A and a half-cut one
+ROLLER_WHEELS = (("low", (1.189, 1.689)), ("mid", (3.508, 4.008)), ("top", (6.738, 6.988)))
+ROLLER_SLICES = sum(len(wheel_slices(*z)) for _, z in ROLLER_WHEELS)
+
+
+# A slice's body: its two sideways slides, weight and shape (geom: the <geom> line)
+def slice_body(name, mass, u, r, geom):
+    x = np.cross(u, (0.0, 1.0, 0.0) if abs(u[1]) < 0.9 else (1.0, 0.0, 0.0))
+    x /= np.linalg.norm(x)
+    y, v = np.cross(u, x), lambda a: " ".join("%.6g" % (k + 0.0) for k in a)
+    I, give = mass.I, (WHEEL_RIM - WHEEL_HUB) * r
+    stop = f'limited="true" range="{v((-give, give))}" solreflimit="{STOP}"'
+    return (f'<body name="{name}"><joint name="{name}_x" type="slide" axis="{v(x)}" {stop}/><joint name="{name}_y" type="slide" axis="{v(y)}" {stop}/>'
+            f'<inertial pos="{v(mass.c)}" mass="{mass.m:.5g}" fullinertia="{v((I[0, 0], I[1, 1], I[2, 2], I[0, 1], I[0, 2], I[1, 2]))}"/>'
+            f'{geom}</body>')
 
 
 # A solid box's Mass
@@ -756,8 +803,9 @@ def write_xml(path, shapes, mass, spin, notes, totals, flaps):
     w('      <geom type="mesh" contype="2" conaffinity="5" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>')
     w("    </default>")
     w('    <default class="roller">')
-    w("      <!-- The claw's flex wheels. ESTIMATE: friction 1.0, rubber on plastic -->")
-    w('      <geom type="cylinder" contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" rgba=".85 .85 .85 1"/>')
+    w(f"      <!-- The claw's flex wheels, each cut into slices {f(WHEEL_SLICE, 3)} in thick that squash on their own (the engine sets")
+    w(f"           how much: WHEEL_STIFF in engine3d.cpp). ESTIMATE: friction {f(WHEEL_GRIP, 2)}, soft rubber on plastic -->")
+    w(f'      <geom type="cylinder" contype="2" conaffinity="5" group="2" friction="{f(WHEEL_GRIP, 2)}" condim="3" priority="2" solref="{STOP}" rgba=".85 .85 .85 1"/>')
     w("    </default>")
     w('    <default class="flap">')
     w("      <!-- The toggle's flaps and flappers. ESTIMATE: friction 1.0, rubber (notebook p.244) on plastic")
@@ -872,11 +920,12 @@ def write_xml(path, shapes, mass, spin, notes, totals, flaps):
         px, py = PIVOT[s_]
         if s_ == "l":
             w("            <!-- The robot-left pivot shaft (virtual: no shapes) with its 36T, 24T and spacers (CAD). Armature:")
-            w(f"                 the 5.5 W motor's rotor (ESTIMATE {f(ROTOR_55W, 4)} x {CARTRIDGE_55W}^2); friction"
+            w(f"                 the 5.5 W motor's rotor (ESTIMATE {f(ROTOR_55W, 4)} x {CARTRIDGE_55W}^2), half on each of the two"
+              " geared shafts; friction"
               f" {f(GEARBOX_55W, 3)}: its gearbox (ESTIMATE) -->")
             w(f'            <body name="{shaft}">')
             w(f'              <joint name="{shaft}" type="hinge" pos="{f(px, 3)} {f(py, 3)} {f(CLAW_JOINT_Z)}" axis="0 0 -1" '
-              f'damping="{f(SPIN_DAMPING)}" frictionloss="{f(GEARBOX_55W, 3)}" armature="{f(ROTOR_55W * CARTRIDGE_55W ** 2, 4)}"/>')
+              f'damping="{f(SPIN_DAMPING)}" frictionloss="{f(GEARBOX_55W, 3)}" armature="{f(ROTOR_55W * CARTRIDGE_55W ** 2 / 2, 4)}"/>')
             w(f"              {inertial(mass['claw_shaft'])}")
         else:
             w("            <!-- The robot-right pivot shaft (virtual), turning the other way through the 36T mesh (the")
@@ -884,7 +933,7 @@ def write_xml(path, shapes, mass, spin, notes, totals, flaps):
               f" its mass is in the carriage -->")
             w(f'            <body name="{shaft}">')
             w(f'              <joint name="{shaft}" type="hinge" pos="{f(px, 3)} {f(py, 3)} {f(CLAW_JOINT_Z)}" axis="0 0 1" '
-              f'damping="{f(SPIN_DAMPING)}"/>')
+              f'damping="{f(SPIN_DAMPING)}" armature="{f(ROTOR_55W * CARTRIDGE_55W ** 2 / 2, 4)}"/>')
             ir = max(spin["claw_shaft_right"], 1e-6)
             w(f'              <inertial pos="{f(px, 3)} {f(py, 3)} {f(CLAW_JOINT_Z)}" mass="0.001" '
               f'diaginertia="{"%.5g %.5g %.5g" % (0.51 * ir, 0.51 * ir, ir)}"/>')
@@ -906,11 +955,17 @@ def write_xml(path, shapes, mass, spin, notes, totals, flaps):
         w(f'                <body name="roller_{s_}">')
         w(f'                  <joint name="roller_{s_}" type="hinge" pos="{f(ROLLER[s_][0], 3)} {f(ROLLER[s_][1], 3)} {f(CLAW_JOINT_Z)}" '
           f'axis="0 0 {-sign}" limited="true" range="-1e6 1e6" frictionloss="{f(ROLLER_DRAG, 3)}" damping="{f(ROLLER_DAMPING, 4)}"/>')
-        w(f"                  {inertial(mass['roller_' + s_])}")
         x, y = ROLLER[s_]
-        for name, (z0, z1) in (("low", (1.189, 1.689)), ("mid", (3.508, 4.008)), ("top", (6.738, 6.988))):
-            w(f'                  <geom name="roller_{s_}_{name}" class="roller" pos="{f(x, 3)} {f(y, 3)} {f((z0 + z1) / 2)}" '
-              f'size="1.0 {f((z1 - z0) / 2)}"/>')
+        hub, slices = mass["roller_" + s_], []
+        for name, (z0, z1) in ROLLER_WHEELS:
+            for i, (a, b) in enumerate(wheel_slices(z0, z1)):
+                n, sm = f"roller_{s_}_{name}{i + 1}", slice_mass((x, y, (a + b) / 2), (0, 0, 1), b - a, 1.0)
+                hub = hub + Mass(-sm.m, sm.c, -sm.I)
+                slices.append(slice_body(n, sm, (0, 0, 1), 1.0, f'<geom name="{n}" class="roller" pos="{f(x, 3)} {f(y, 3)} {f((a + b) / 2, 4)}" '
+                                                           f'size="1.0 {f((b - a) / 2, 4)}"/>'))
+        w(f"                  {inertial(hub)}")
+        for line in slices:
+            w("                  " + line)
         w("                </body>")
         w("              </body>")
         w("            </body>")
@@ -981,10 +1036,10 @@ def write_xml(path, shapes, mass, spin, notes, totals, flaps):
     w("         choose which way they sweep, SIM3D_FLAP_SWEEP) -->")
     w(f'    <joint name="flap_chain" joint1="flaps" joint2="axle" polycoef="0 -0.5 0 0 0" solref="{STOP}"/>')
     w("    <!-- The claw: the pivots' 36T gears (1 : 1, the other way), and each arm's chain, 24T -> 12T: the roller")
-    w("         turns 2 x its pivot shaft relative to the arm -->")
-    w(f'    <joint name="claw_gears" joint1="claw_shaft_r" joint2="claw_shaft" polycoef="0 1 0 0 0" solref="{STOP}"/>')
-    w(f'    <joint name="claw_chain_l" joint1="roller_l" joint2="slip_l" polycoef="0 2 0 0 0" solref="{STOP}"/>')
-    w(f'    <joint name="claw_chain_r" joint1="roller_r" joint2="slip_r" polycoef="0 2 0 0 0" solref="{STOP}"/>')
+    w("         turns 2 x its pivot shaft relative to the arm. Stiff (solimp), so that they can't slip under load -->")
+    w(f'    <joint name="claw_gears" joint1="claw_shaft_r" joint2="claw_shaft" polycoef="0 1 0 0 0" solref="{STOP}" solimp="{GEAR_SOLIMP}"/>')
+    w(f'    <joint name="claw_chain_l" joint1="roller_l" joint2="slip_l" polycoef="0 2 0 0 0" solref="{STOP}" solimp="{GEAR_SOLIMP}"/>')
+    w(f'    <joint name="claw_chain_r" joint1="roller_r" joint2="slip_r" polycoef="0 2 0 0 0" solref="{STOP}" solimp="{GEAR_SOLIMP}"/>')
     w("  </equality>")
     w("")
     w("  <actuator>")
@@ -1128,7 +1183,7 @@ def main():
     for b in ["robot", "winch", "stage1", "stage2", "carriage", "claw_shaft", "arm_l", "arm_r", "roller_l",
               "roller_r", "flaps"] + sorted(b for n, _ in flaps.values() for b in flap_names(n)):
         n = sum(1 for p in parts if p.phys == b)
-        ng = sum(1 for s in shapes if s[1] == b) + (4 if b == "robot" else 3 if b.startswith("roller") else 0)
+        ng = sum(1 for s in shapes if s[1] == b) + (4 if b == "robot" else ROLLER_SLICES if b.startswith("roller") else 0)
         print(f"{b:14s} {n:6d} {mass[b].m:7.3f}  ({vec(mass[b].c, 2).replace(' ', ', ')}) {ng:6d}")
     print(f"{'total':14s} {len(parts):6d} {totals['all']:7.3f}  ({vec(totals['com'], 2).replace(' ', ', ')})"
           f"  incl. the ratchet motor {RATCHET_MOTOR_KG} kg (ESTIMATE place) and 1 g virtual ratchet_axle")

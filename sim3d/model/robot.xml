@@ -17,11 +17,11 @@
      "0.004 1" (ESTIMATE: stiffer than MuJoCo's default 0.02 s so the lift sits within 0.01 in of its stop).
 
      Masses (from the CAD's mesh volumes and materials, corrected where the CAD's material is wrong):
-       robot       4.971 kg, centre of mass (-0.01, -1.61, 3.42)
+       robot       4.911 kg, centre of mass (-0.01, -1.68, 3.41)
        winch       0.122 kg, centre of mass (0.03, -1.5, 4.47)
        stage1      0.226 kg, centre of mass (0, 0.36, 10.11)
        stage2      0.204 kg, centre of mass (0, 1.25, 10.32)
-       carriage    0.331 kg, centre of mass (-0.06, 3.15, 5.75)
+       carriage    0.391 kg, centre of mass (-0.05, 3.31, 5.43)
        claw_shaft  0.019 kg, centre of mass (-0.75, 3.55, 3.92)
        arm_l       0.11 kg, centre of mass (-1.23, 5.84, 3.71)
        arm_r       0.11 kg, centre of mass (1.23, 5.84, 3.71)
@@ -55,8 +55,9 @@
       <geom type="mesh" contype="2" conaffinity="5" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
     </default>
     <default class="roller">
-      <!-- The claw's flex wheels. ESTIMATE: friction 1.0, rubber on plastic -->
-      <geom type="cylinder" contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" rgba=".85 .85 .85 1"/>
+      <!-- The claw's flex wheels, each cut into slices 0.125 in thick that squash on their own (the engine sets
+           how much: WHEEL_STIFF in engine3d.cpp). ESTIMATE: friction 2, soft rubber on plastic -->
+      <geom type="cylinder" contype="2" conaffinity="5" group="2" friction="2" condim="3" priority="2" solref="0.004 1" rgba=".85 .85 .85 1"/>
     </default>
     <default class="flap">
       <!-- The toggle's flaps and flappers. ESTIMATE: friction 1.0, rubber (notebook p.244) on plastic
@@ -107,7 +108,7 @@
     <mesh name="robot_brain" file="robot_brain.stl"/>
     <mesh name="robot_radio_l" file="robot_radio_l.stl"/>
     <mesh name="robot_reservoir" file="robot_reservoir.stl"/>
-    <mesh name="robot_distance" file="robot_distance.stl"/>
+    <mesh name="robot_carriage_distance" file="robot_carriage_distance.stl"/>
     <mesh name="robot_distance_l1" file="robot_distance_l1.stl"/>
     <mesh name="robot_distance_r" file="robot_distance_r.stl"/>
     <mesh name="robot_distance_l2" file="robot_distance_l2.stl"/>
@@ -180,8 +181,8 @@
            toggle supports, electronics, ramp, aligners, end braces, bracing, the toggle defense (folded, fixed).
            Also the drive wheels', ratchet carrier's and axle's masses where they are (the carrier's and axle's
            turning inertia is on the winch and axle joints; the wheels' is in the engine) and the ratchet motor.
-           4.971 kg, centre of mass (-0.01, -1.61, 3.42) -->
-      <inertial pos="-0.0109 -1.6089 3.4166" mass="4.97094" fullinertia="107.01 119.24 106.04 0.7159 1.3544 14.525"/>
+           4.911 kg, centre of mass (-0.01, -1.68, 3.41) -->
+      <inertial pos="-0.0111 -1.6798 3.4134" mass="4.91113" fullinertia="104.95 119.22 103.97 0.71973 1.3546 14.617"/>
 
       <!-- Wheels: 2.75 in omni wheels, the drivetrain's track 9.96 in (rw-config.cpp), 4.25 in ahead of and
            behind the centre (CAD: 2.95 to 5.55 in) -->
@@ -227,7 +228,6 @@
       <geom name="brain" class="frame" type="mesh" mesh="robot_brain"/>
       <geom name="radio_l" class="frame" type="mesh" mesh="robot_radio_l"/>
       <geom name="reservoir" class="frame" type="mesh" mesh="robot_reservoir"/>
-      <geom name="distance" class="frame" type="mesh" mesh="robot_distance"/>
       <geom name="distance_l1" class="frame" type="mesh" mesh="robot_distance_l1"/>
       <geom name="distance_r" class="frame" type="mesh" mesh="robot_distance_r"/>
       <geom name="distance_l2" class="frame" type="mesh" mesh="robot_distance_l2"/>
@@ -297,10 +297,11 @@
           <geom name="stage2_standoff1" class="frame" type="mesh" mesh="robot_stage2_standoff1"/>
           <geom name="stage2_standoff2" class="frame" type="mesh" mesh="robot_stage2_standoff2"/>
           <!-- The carriage: two 5 in channels, the claw mount, the backstop plate, the claw motor and the 18
-               spacers that join them (CAD). 0.331 kg, centre of mass (-0.06, 3.15, 5.75) -->
+               spacers that join them (CAD). 0.391 kg, centre of mass (-0.05, 3.31, 5.43) -->
           <body name="carriage">
             <joint name="lift3" type="slide" axis="0 0 1" range="0 10" solreflimit="0.004 1" frictionloss="20" damping="0.5"/>
-            <inertial pos="-0.0627 3.1453 5.7517" mass="0.33138" fullinertia="1.0637 1.8099 1.1587 0.0082455 0.084542 0.019481"/>
+            <inertial pos="-0.0531 3.3075 5.4346" mass="0.39119" fullinertia="1.3479 2.0446 1.2332 0.0048769 0.091129 0.13065"/>
+            <geom name="carriage_distance" class="frame" type="mesh" mesh="robot_carriage_distance"/>
             <geom name="carriage_channel_l" class="frame" type="mesh" mesh="robot_carriage_channel_l"/>
             <geom name="carriage_channel_r" class="frame" type="mesh" mesh="robot_carriage_channel_r"/>
             <geom name="carriage_standoff" class="frame" type="mesh" mesh="robot_carriage_standoff"/>
@@ -319,9 +320,9 @@
                  the arms open. Each arm's opening (+ = open, 0 = the CAD's pose) is the tendon arm_l / arm_r.
                  Built this way every coupling joins two joints, which MuJoCo can put to sleep with the field. -->
             <!-- The robot-left pivot shaft (virtual: no shapes) with its 36T, 24T and spacers (CAD). Armature:
-                 the 5.5 W motor's rotor (ESTIMATE 0.0016 x 18^2); friction 15.5: its gearbox (ESTIMATE) -->
+                 the 5.5 W motor's rotor (ESTIMATE 0.0016 x 18^2), half on each of the two geared shafts; friction 15.5: its gearbox (ESTIMATE) -->
             <body name="claw_shaft">
-              <joint name="claw_shaft" type="hinge" pos="-0.76 3.544 4" axis="0 0 -1" damping="0.05" frictionloss="15.5" armature="0.5022"/>
+              <joint name="claw_shaft" type="hinge" pos="-0.76 3.544 4" axis="0 0 -1" damping="0.05" frictionloss="15.5" armature="0.2511"/>
               <inertial pos="-0.7545 3.546 3.9214" mass="0.01902" fullinertia="0.024948 0.024948 0.00224 -9.5141e-08 1.978e-05 2.8935e-05"/>
               <!-- The robot-left arm (CAD "Claw right arm": the CAD's names are mirrored): two 7-hole angles, two 30 deg
                    gussets, bearing flats, standoffs. slip_l: its turn on the pivot shaft; friction 93 (CLAW_DRAG,
@@ -342,17 +343,24 @@
                      lower limit (its one-way ratchet). ESTIMATE: friction 15.5 kg in^2/s^2. 0.079 kg, centre of mass (-1.17, 7.42, 3.69) -->
                 <body name="roller_l">
                   <joint name="roller_l" type="hinge" pos="-1.168 7.421 4" axis="0 0 -1" limited="true" range="-1e6 1e6" frictionloss="15.5" damping="0.002"/>
-                  <inertial pos="-1.1678 7.4207 3.6851" mass="0.07853" fullinertia="0.32356 0.32356 0.025966 1.4754e-07 -4.8968e-06 8.6491e-06"/>
-                  <geom name="roller_l_low" class="roller" pos="-1.168 7.421 1.439" size="1.0 0.25"/>
-                  <geom name="roller_l_mid" class="roller" pos="-1.168 7.421 3.758" size="1.0 0.25"/>
-                  <geom name="roller_l_top" class="roller" pos="-1.168 7.421 6.863" size="1.0 0.125"/>
+                  <inertial pos="-1.1677 7.4204 3.8296" mass="0.04853" fullinertia="0.19332 0.19332 0.010966 1.4438e-07 -2.758e-06 4.7338e-06"/>
+                  <body name="roller_l_low1"><joint name="roller_l_low1_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_l_low1_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="-1.168 7.421 1.2515" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_l_low1" class="roller" pos="-1.168 7.421 1.2515" size="1.0 0.0625"/></body>
+                  <body name="roller_l_low2"><joint name="roller_l_low2_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_l_low2_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="-1.168 7.421 1.3765" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_l_low2" class="roller" pos="-1.168 7.421 1.3765" size="1.0 0.0625"/></body>
+                  <body name="roller_l_low3"><joint name="roller_l_low3_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_l_low3_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="-1.168 7.421 1.5015" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_l_low3" class="roller" pos="-1.168 7.421 1.5015" size="1.0 0.0625"/></body>
+                  <body name="roller_l_low4"><joint name="roller_l_low4_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_l_low4_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="-1.168 7.421 1.6265" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_l_low4" class="roller" pos="-1.168 7.421 1.6265" size="1.0 0.0625"/></body>
+                  <body name="roller_l_mid1"><joint name="roller_l_mid1_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_l_mid1_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="-1.168 7.421 3.5705" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_l_mid1" class="roller" pos="-1.168 7.421 3.5705" size="1.0 0.0625"/></body>
+                  <body name="roller_l_mid2"><joint name="roller_l_mid2_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_l_mid2_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="-1.168 7.421 3.6955" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_l_mid2" class="roller" pos="-1.168 7.421 3.6955" size="1.0 0.0625"/></body>
+                  <body name="roller_l_mid3"><joint name="roller_l_mid3_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_l_mid3_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="-1.168 7.421 3.8205" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_l_mid3" class="roller" pos="-1.168 7.421 3.8205" size="1.0 0.0625"/></body>
+                  <body name="roller_l_mid4"><joint name="roller_l_mid4_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_l_mid4_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="-1.168 7.421 3.9455" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_l_mid4" class="roller" pos="-1.168 7.421 3.9455" size="1.0 0.0625"/></body>
+                  <body name="roller_l_top1"><joint name="roller_l_top1_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_l_top1_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="-1.168 7.421 6.8005" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_l_top1" class="roller" pos="-1.168 7.421 6.8005" size="1.0 0.0625"/></body>
+                  <body name="roller_l_top2"><joint name="roller_l_top2_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_l_top2_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="-1.168 7.421 6.9255" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_l_top2" class="roller" pos="-1.168 7.421 6.9255" size="1.0 0.0625"/></body>
                 </body>
               </body>
             </body>
             <!-- The robot-right pivot shaft (virtual), turning the other way through the 36T mesh (the
                  equality claw_gears). Its turning inertia (CAD, 0.0022 kg in^2); its mass is in the carriage -->
             <body name="claw_shaft_r">
-              <joint name="claw_shaft_r" type="hinge" pos="0.75 3.545 4" axis="0 0 1" damping="0.05"/>
+              <joint name="claw_shaft_r" type="hinge" pos="0.75 3.545 4" axis="0 0 1" damping="0.05" armature="0.2511"/>
               <inertial pos="0.75 3.545 4" mass="0.001" diaginertia="0.0011422 0.0011422 0.0022396"/>
               <!-- The robot-right arm (CAD "Claw left arm": the CAD's names are mirrored): two 7-hole angles, two 30 deg
                    gussets, bearing flats, standoffs. slip_r: its turn on the pivot shaft; friction 93 (CLAW_DRAG,
@@ -373,10 +381,17 @@
                      lower limit (its one-way ratchet). ESTIMATE: friction 15.5 kg in^2/s^2. 0.079 kg, centre of mass (1.17, 7.42, 3.69) -->
                 <body name="roller_r">
                   <joint name="roller_r" type="hinge" pos="1.168 7.421 4" axis="0 0 1" limited="true" range="-1e6 1e6" frictionloss="15.5" damping="0.002"/>
-                  <inertial pos="1.1678 7.4207 3.6851" mass="0.07853" fullinertia="0.32356 0.32356 0.025966 -1.477e-07 4.8456e-06 8.6267e-06"/>
-                  <geom name="roller_r_low" class="roller" pos="1.168 7.421 1.439" size="1.0 0.25"/>
-                  <geom name="roller_r_mid" class="roller" pos="1.168 7.421 3.758" size="1.0 0.25"/>
-                  <geom name="roller_r_top" class="roller" pos="1.168 7.421 6.863" size="1.0 0.125"/>
+                  <inertial pos="1.1677 7.4204 3.8296" mass="0.04853" fullinertia="0.19332 0.19332 0.010966 -1.4454e-07 2.7011e-06 4.7098e-06"/>
+                  <body name="roller_r_low1"><joint name="roller_r_low1_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_r_low1_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="1.168 7.421 1.2515" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_r_low1" class="roller" pos="1.168 7.421 1.2515" size="1.0 0.0625"/></body>
+                  <body name="roller_r_low2"><joint name="roller_r_low2_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_r_low2_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="1.168 7.421 1.3765" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_r_low2" class="roller" pos="1.168 7.421 1.3765" size="1.0 0.0625"/></body>
+                  <body name="roller_r_low3"><joint name="roller_r_low3_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_r_low3_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="1.168 7.421 1.5015" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_r_low3" class="roller" pos="1.168 7.421 1.5015" size="1.0 0.0625"/></body>
+                  <body name="roller_r_low4"><joint name="roller_r_low4_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_r_low4_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="1.168 7.421 1.6265" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_r_low4" class="roller" pos="1.168 7.421 1.6265" size="1.0 0.0625"/></body>
+                  <body name="roller_r_mid1"><joint name="roller_r_mid1_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_r_mid1_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="1.168 7.421 3.5705" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_r_mid1" class="roller" pos="1.168 7.421 3.5705" size="1.0 0.0625"/></body>
+                  <body name="roller_r_mid2"><joint name="roller_r_mid2_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_r_mid2_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="1.168 7.421 3.6955" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_r_mid2" class="roller" pos="1.168 7.421 3.6955" size="1.0 0.0625"/></body>
+                  <body name="roller_r_mid3"><joint name="roller_r_mid3_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_r_mid3_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="1.168 7.421 3.8205" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_r_mid3" class="roller" pos="1.168 7.421 3.8205" size="1.0 0.0625"/></body>
+                  <body name="roller_r_mid4"><joint name="roller_r_mid4_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_r_mid4_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="1.168 7.421 3.9455" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_r_mid4" class="roller" pos="1.168 7.421 3.9455" size="1.0 0.0625"/></body>
+                  <body name="roller_r_top1"><joint name="roller_r_top1_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_r_top1_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="1.168 7.421 6.8005" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_r_top1" class="roller" pos="1.168 7.421 6.8005" size="1.0 0.0625"/></body>
+                  <body name="roller_r_top2"><joint name="roller_r_top2_x" type="slide" axis="-1 0 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><joint name="roller_r_top2_y" type="slide" axis="0 -1 0" limited="true" range="-0.41 0.41" solreflimit="0.004 1"/><inertial pos="1.168 7.421 6.9255" mass="0.003" fullinertia="0.000753906 0.000753906 0.0015 0 0 0"/><geom name="roller_r_top2" class="roller" pos="1.168 7.421 6.9255" size="1.0 0.0625"/></body>
                 </body>
               </body>
             </body>
@@ -556,10 +571,10 @@
          choose which way they sweep, SIM3D_FLAP_SWEEP) -->
     <joint name="flap_chain" joint1="flaps" joint2="axle" polycoef="0 -0.5 0 0 0" solref="0.004 1"/>
     <!-- The claw: the pivots' 36T gears (1 : 1, the other way), and each arm's chain, 24T -> 12T: the roller
-         turns 2 x its pivot shaft relative to the arm -->
-    <joint name="claw_gears" joint1="claw_shaft_r" joint2="claw_shaft" polycoef="0 1 0 0 0" solref="0.004 1"/>
-    <joint name="claw_chain_l" joint1="roller_l" joint2="slip_l" polycoef="0 2 0 0 0" solref="0.004 1"/>
-    <joint name="claw_chain_r" joint1="roller_r" joint2="slip_r" polycoef="0 2 0 0 0" solref="0.004 1"/>
+         turns 2 x its pivot shaft relative to the arm. Stiff (solimp), so that they can't slip under load -->
+    <joint name="claw_gears" joint1="claw_shaft_r" joint2="claw_shaft" polycoef="0 1 0 0 0" solref="0.004 1" solimp="0.999 0.9999 0.001"/>
+    <joint name="claw_chain_l" joint1="roller_l" joint2="slip_l" polycoef="0 2 0 0 0" solref="0.004 1" solimp="0.999 0.9999 0.001"/>
+    <joint name="claw_chain_r" joint1="roller_r" joint2="slip_r" polycoef="0 2 0 0 0" solref="0.004 1" solimp="0.999 0.9999 0.001"/>
   </equality>
 
   <actuator>
