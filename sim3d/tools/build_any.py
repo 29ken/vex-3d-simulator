@@ -308,7 +308,8 @@ class Model:
             if j.name in moved:
                 continue
             q, err = self.solve({j.name: 0.05}, {})
-            moved |= {n for n, v in q.items() if abs(v) > 1e-4 and (not self.by_name[n].G.is_rotor or j.G.is_rotor or n == j.name)}
+            # (a tenth: a joint only nudged by the solver, like a claw's other arm through its rollers, isn't following)
+            moved |= {n for n, v in q.items() if abs(v) > 0.005 and (not self.by_name[n].G.is_rotor or j.G.is_rotor or n == j.name)}
             out.append(j)
         return out
 
@@ -395,6 +396,10 @@ class Model:
                     self.notes.append('"%s" can swing from %s to %s by its shapes. The CAD shows no stops: check it.' % (j.G.name, say(lo), say(hi)))
             self.tables.append({'joint': j.name, 'label': j.G.name, 'type': j.type, 'spins': j.G.is_rotor,
                                 'rows': rows if len(rows) < 60 else rows[::max(1, len(rows) // 45)] + [rows[-1]]})
+        for j in self.joints:                           # set by hand, on a joint that follows another
+            want = (fixed.get(j.G.name) or {}).get('range')
+            if want and j.range is None and not j.G.is_rotor:
+                j.range = tuple(want) if j.type == 'slide' else (math.radians(want[0]), math.radians(want[1]))
         for st in self.stages:
             for k in st:
                 k.range = st[0].range
@@ -404,7 +409,7 @@ class Model:
 # Collision shapes
 
 def shapes_of(model):
-    """[(name, body group, 'mesh' or 'cylinder' or 'sphere', data, class)]"""
+    """[(name, body group (or a bending part's body name), 'mesh' or 'cylinder' or 'box', data, class)]"""
     robot, units = model.robot, model.robot.units
     out, used = [], {}
 
@@ -412,6 +417,7 @@ def shapes_of(model):
         n = slug(recognise.tidy(u.name))[:40]
         used[n] = used.get(n, 0) + 1
         return n if used[n] == 1 else '%s_%d' % (n, used[n])
+    model.bends = {}
     for G in robot.groups:
         if id(G) in model.in_train:
             continue
@@ -419,6 +425,16 @@ def shapes_of(model):
         for i in G.members:
             u = units[i]
             size = np.sort(u.hi - u.lo)
+            bend = bend_of(units, G, i) if SOFT.search(u.name) and u.kind in TOUCHES else None
+            if bend:
+                n = name(u)
+                bend.update(name=n + '_bend', body=H)
+                model.bends[i] = bend
+                b = bend['mass']
+                model.mass[id(H)] = model.mass[id(H)] + Body(-b.m, b.c, -b.I)
+                for part, key in ((n, 'root'), (n + '_bend', 'free')):
+                    out.append((part, H if key == 'root' else bend['name'], 'box', (bend[key].mean(0), bend['frame'], np.ptp(bend[key] @ bend['frame'].T, axis=0) / 2), 'soft'))
+                continue
             if u.kind == 'wheel':
                 out.append((name(u), H, 'cylinder', (u.c + (u.s0 + 0.01) * u.u, u.c + (u.s1 - 0.01) * u.u, u.r), 'roller'))
                 continue
@@ -441,6 +457,58 @@ def shapes_of(model):
                     V, F = v4.hull_of(np.vstack([P + d for d in np.vstack([np.eye(3), -np.eye(3)]) * 0.01]))
                 out.append((n if len(pieces) == 1 else '%s_part%d' % (n, k + 1), H, 'mesh', (V, F), kind))
     return out
+
+
+# ESTIMATE: what V4's hand-made model uses for a rubber flap 0.636 in wide, 0.079 thick and 0.995 long past its bolts
+# (0.05 N m per radian); any other size bends as a strip does, by width x thickness^3 / length
+BEND_STIFF, BEND_SIZE = 77.5, 0.6356 * 0.0788 ** 3 / 0.995
+
+
+def bend_of(units, G, i):
+    """A thin rubber part bolted to stiff ones: its root, and its free end on a sprung hinge where it leaves them."""
+    u = units[i]
+    c = u.P.mean(0)
+    A = np.linalg.svd(u.P - c, full_matrices=False)[2]
+    # In its plane, along its edges: the turn that makes the smallest rectangle
+    flat = (u.P - c) @ A[:2].T
+    turns = np.radians(np.arange(0, 90, 0.5))
+    box = lambda t: np.ptp(flat @ np.array([[math.cos(t), -math.sin(t)], [math.sin(t), math.cos(t)]]), axis=0).prod()
+    t = min(turns, key=box)
+    a, b = math.cos(t) * A[0] + math.sin(t) * A[1], -math.sin(t) * A[0] + math.cos(t) * A[1]
+    F = np.array([a, b, np.cross(a, b)])
+    Q = (u.P - c) @ F.T
+    lo, hi = Q.min(0), Q.max(0)
+    thick = hi[2] - lo[2]
+    if thick > 0.2 or (hi - lo)[:2].min() < 0.3:
+        return None
+    clamps = []                                         # what it is bolted to, in its own frame
+    for k in G.members:
+        v = units[k]
+        if k == i or SOFT.search(v.name) or v.kind not in ('channel', 'angle', 'plate', 'other', 'rod', 'gear', 'wheel'):
+            continue
+        W = (v.P - c) @ F.T
+        l, h = W.min(0), W.max(0)
+        if np.all(l < hi + [-0.05, -0.05, 0.06]) and np.all(h > lo - [-0.05, -0.05, 0.06]):
+            clamps.append((l, h))
+    if not clamps:
+        return None
+    l, h = np.min([x[0] for x in clamps], 0), np.max([x[1] for x in clamps], 0)
+    length, k, way = max((hi[0] - h[0], 0, 1), (l[0] - lo[0], 0, -1), (hi[1] - h[1], 1, 1), (l[1] - lo[1], 1, -1))
+    if length < 0.3 or length > (hi - lo)[k] - 0.05:
+        return None
+    fold = h[k] if way > 0 else l[k]
+    width = (hi - lo)[1 - k]
+    corners = lambda f0, f1: np.array([[*(np.array([x, y]) if k == 0 else np.array([y, x])), z] for x in (f0, f1) for y in (lo[1 - k], hi[1 - k]) for z in (lo[2], hi[2])]) @ F + c
+    end = hi[k] if way > 0 else lo[k]
+    mid = np.zeros(3)
+    mid[k], mid[1 - k], mid[2] = fold, (lo[1 - k] + hi[1 - k]) / 2, (lo[2] + hi[2]) / 2
+    free = corners(fold, end)
+    m = u.body.m * length / (hi - lo)[k]
+    size = np.zeros(3)
+    size[k], size[1 - k], size[2] = length, width, thick
+    I = F.T @ np.diag(m / 12 * ((size ** 2).sum() - size ** 2)) @ F
+    return {'point': mid @ F + c, 'axis': F[1 - k], 'out': way * F[k], 'root': corners(lo[k] if way > 0 else hi[k], fold), 'free': free, 'frame': F,
+            'mass': Body(m, free.mean(0), I), 'stiffness': BEND_STIFF * width * thick ** 3 / length / BEND_SIZE}
 
 
 def convex_pieces(u, robot):
@@ -507,10 +575,13 @@ def write_xml(folder, model, shapes, source):
             v4.write_stl(os.path.join(mesh_dir, name + '.stl'), *data)
             assets.append('    <mesh name="r_%s" file="%s/%s.stl" maxhullvert="40"/>' % (name, rel, name))
             g = '<geom name="r_%s" class="r_%s" type="mesh" mesh="r_%s"/>' % (name, cls, name)
+        elif kind == 'box':
+            at, F, half = data
+            g = '<geom name="r_%s" class="r_%s" type="box" pos="%s" xyaxes="%s %s" size="%s"/>' % (name, cls, vec(at), vec(F[0], 6), vec(F[1], 6), vec(half))
         else:
             a, b, r = data
             g = '<geom name="r_%s" class="r_%s" type="cylinder" fromto="%s %s" size="%s"/>' % (name, cls, vec(a), vec(b), num(r))
-        geoms.setdefault(id(G), []).append(g)
+        geoms.setdefault(G if isinstance(G, str) else id(G), []).append(g)
     lines = []
 
     def body(G, pad):
@@ -533,6 +604,14 @@ def write_xml(folder, model, shapes, source):
                 n, j.type, at, vec(j.axis, 6), limit, num(j.friction, 3), num(damping), num(max(j.armature, 0.002), 5)))
         lines.append(pad + '  ' + inertial(model.mass[id(G)]))
         lines.extend(pad + '  ' + g for g in geoms.get(id(G), []))
+        for b in model.bends.values():
+            if b['body'] is G:
+                lines.append(pad + '  <body name="%s">' % b['name'])
+                lines.append(pad + '    <joint name="%s" type="hinge" pos="%s" axis="%s" range="-150 150" stiffness="%s" damping="%s" armature="0.002"/>' % (
+                    b['name'], vec(b['point']), vec(b['axis'], 6), num(b['stiffness'], 2), num(max(0.1 * b['stiffness'] / BEND_STIFF, 0.02))))
+                lines.append(pad + '    ' + inertial(b['mass']))
+                lines.extend(pad + '    ' + g for g in geoms.get(b['name'], []))
+                lines.append(pad + '  </body>')
         for j in model.joints:
             if model.body_of(j.G.parent) is G:
                 body(j.G, pad + '  ')
@@ -576,7 +655,7 @@ def write_xml(folder, model, shapes, source):
   <default>
     <default class="r_frame"><geom contype="2" conaffinity="5" group="2" friction="0.3" solref="%s" rgba=".7 .7 .72 1"/></default>
     <default class="r_roller"><geom contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" rgba=".85 .85 .85 1"/></default>
-    <default class="r_soft"><geom contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" solref="0.03 1" rgba=".3 .3 .3 1"/></default>
+    <default class="r_soft"><geom contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" rgba=".3 .3 .3 1"/></default>
     <default class="r_drive"><geom type="sphere" contype="32" conaffinity="16" condim="1" priority="3" group="2" rgba=".1 .1 .1 1"/></default>
   </default>
   <asset>
@@ -747,6 +826,28 @@ def draw(folder, model, channels, source, cache, say):
     for G in robot.groups:
         Vs, Cs, Fs, n = [], [], [], 0
         for i in G.members:
+            if i in model.bends:                        # its free end is drawn with the hinge it bends on
+                b = model.bends[i]
+                got = []
+                for k in robot.units[i].parts:
+                    p = robot.parts[k]
+                    X, m = robot.X @ p.X, robot.meshes[p.mesh]
+                    for c, colour in enumerate(m.colours):
+                        if '%d_%d' % (p.mesh, c) in small:
+                            V, F = small['%d_%d' % (p.mesh, c)]
+                            got.append((V @ X[:3, :3].T + X[:3, 3], F, colour))
+                for V, F, colour in got:
+                    past = ((V[F].mean(1) - b['point']) @ b['out']) > 0
+                    for sel, to in ((~past, None), (past, b['name'])):
+                        if not sel.any():
+                            continue
+                        C = np.tile(np.array(colour, np.uint8), (len(V), 1))
+                        if to is None:
+                            Vs.append(V); Cs.append(C); Fs.append(F[sel] + n)
+                            n += len(V)
+                        else:
+                            groups.append((to, {'type': 'body', 'body': to}, V, C, F[sel]))
+                continue
             for k in robot.units[i].parts:
                 p = robot.parts[k]
                 X = robot.X @ p.X
