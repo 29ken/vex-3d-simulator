@@ -77,7 +77,10 @@ It prints RW's log as usual, then:
   from the start, and a dotted blue line is where the robot really went, up to now. The plan is the route's moves as
   written (`sim/plan.h`): each `moveToPoint`, `turnToPoint` and path goes to its target on the field, each `driveTo`,
   curve and turn goes on from where the last move was told to end, and moves made with plain volts are left out.
-  Where RW thought the robot was (orange) shows only with its box ticked. Open it in a browser. Drag to turn, scroll to zoom, shift-drag to
+  Where RW thought the robot was (orange) shows only with its box ticked. The distance sensors' beams are drawn from
+  each lens to the nearest thing in its cone (the cone's edges faint), coloured by what the MCL did with the reading:
+  used (green), moved the position (pink), something in the way (orange), too steep to the wall (grey), out of range
+  or turning fast (light grey); "Right now" lists each one. Open it in a browser. Drag to turn, scroll to zoom, shift-drag to
   move. Click a line under "What happened" to jump there. Add `#t=5.3&camera=top` to the address to open at
   5.3 s, seen from above, or `#t=5.3&at=-70,0,13&dist=40&turn=270&tilt=20` to look at one spot (`at`: x, y, z on the
   field; `turn`: the heading it looks along; `tilt`: degrees down). Times are the program's clock, the same as the route's own log: the auton starts about

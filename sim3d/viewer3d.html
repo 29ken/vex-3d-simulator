@@ -72,6 +72,7 @@ const SIM = /*SIM3D_DATA*/null;
       <span>Drag to turn · scroll to zoom · shift-drag or right-drag to move</span>
       <span>Camera: <select id="camera" aria-label="Camera"><option value="follow">Follow the robot</option><option value="top">From above</option><option value="free">Free</option></select></span>
       <span><span id="plan-key"><i class="swatch" style="border-color:var(--plan)"></i>the route as planned </span><i class="swatch dotted" style="border-color:var(--true);margin-left:8px"></i>where it really went <label id="belief-key"><input type="checkbox" id="show-belief" style="margin-left:8px"> <i class="swatch" style="border-color:var(--belief)"></i>where RW thought</label></span>
+      <span id="beam-key" hidden><label><input type="checkbox" id="show-beams" checked> distance beams:</label> <i class="swatch" style="border-color:#12b886"></i>the MCL used it <i class="swatch" style="border-color:#e64980"></i>moved the position <i class="swatch" style="border-color:#f08c00"></i>something in the way <i class="swatch" style="border-color:#868e96"></i>too steep to the wall <i class="swatch" style="border-color:#ced4da"></i>out of range or turning fast</span>
       <span id="robot-note"></span>
     </div>
   </section>
@@ -104,7 +105,9 @@ const SIM = /*SIM3D_DATA*/null;
   }
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const S = SIM.samples;
-  // Sample: [t, x, y, z, qw, qx, qy, qz, lift, open, held, bx, by, bh, moving, mcl, mx, my, moved, mech, ch, mov]
+  // Sample: [t, x, y, z, qw, qx, qy, qz, lift, open, held, bx, by, bh, moving, mcl, mx, my, moved, mech, ch, mov, beams]
+  // (beams: each distance sensor [lens x, y, z, ray x, y, z, inches (0 = nothing in range), the MCL's verdict, the
+  // cone's middle x, y]: the ray is the one in the cone that found the nearest thing)
   // (mech: 7 numbers per SIM.mech body, its pose against its CAD pose in the robot's frame [x, y, z, qw, qx, qy, qz];
   // ch: SIM.channels' angles in radians; moved / mov: [index, x, y, z, qw, qx, qy, qz] of pieces / SIM.movable parts
   // that moved, all of them in the first sample)
@@ -533,6 +536,59 @@ const SIM = /*SIM3D_DATA*/null;
   beliefShown();
   if (SIM.believes === false) document.getElementById('belief-key').hidden = true;
 
+  // The distance sensors' beams: from the lens along the ray that found the nearest thing, to it, coloured by what
+  // the MCL did with the reading, and the cone's two edges faint (SIM.beamHalf either side of its middle)
+  const BEAM_COLOURS = { 0: '#adb5bd', 1: '#12b886', 2: '#e64980', 3: '#868e96', 4: '#f08c00', 5: '#ced4da' };
+  const BEAM_SAYS = { 0: 'not read by the MCL', 1: 'used', 2: 'moved the position', 3: 'too steep to the wall', 4: 'something in the way', 5: 'out of range or turning fast' };
+  const beamCount = Math.max(0, ...S.map(s => (s[22] || []).length));
+  const beamGeo = new THREE.BufferGeometry();
+  beamGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(beamCount * 6 * 3), 3));
+  beamGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(beamCount * 6 * 3), 3));
+  const beamLines = new THREE.LineSegments(beamGeo, new THREE.LineBasicMaterial({ vertexColors: true }));
+  const hitGeo = new THREE.BufferGeometry();
+  hitGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(beamCount * 3), 3));
+  hitGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(beamCount * 3), 3));
+  const beamHits = new THREE.Points(hitGeo, new THREE.PointsMaterial({ vertexColors: true, size: 7, sizeAttenuation: false }));
+  beamLines.frustumCulled = beamHits.frustumCulled = false;
+  scene.add(beamLines, beamHits);
+  const showBeams = document.getElementById('show-beams');
+  if (beamCount) document.getElementById('beam-key').hidden = false;
+  showBeams.addEventListener('change', () => draw());
+  const sceneColour = new THREE.Color(css('--scene')), beamColour = new THREE.Color();
+  function drawBeams(s) {
+    const beams = s[22] || [], P = beamGeo.attributes.position.array, C = beamGeo.attributes.color.array;
+    const HP = hitGeo.attributes.position.array, HC = hitGeo.attributes.color.array;
+    const half = (SIM.beamHalf || 0) * Math.PI / 180;
+    P.fill(0); HP.fill(0);
+    beams.forEach((b, i) => {
+      const [sx, sy, sz, rx, ry, rz, inches, verdict, cx, cy] = b;
+      const reach = inches > 0 ? inches : 8;  // nothing in range: a short stub
+      const ends = [[rx * reach, ry * reach, rz * reach]];
+      const ca = Math.atan2(cx || rx, cy || ry);  // the cone's middle, compass-wise
+      for (const side of [-1, 1]) ends.push([Math.sin(ca + side * half) * reach, Math.cos(ca + side * half) * reach, 0]);
+      ends.forEach((e, j) => {
+        beamColour.set(BEAM_COLOURS[inches > 0 ? verdict : 5] || BEAM_COLOURS[0]);
+        if (j) beamColour.lerp(sceneColour, 0.65);
+        const o = (i * 6 + j * 2) * 3;
+        P.set([sx, sy, sz, sx + e[0], sy + e[1], sz + e[2]], o);
+        C.set([beamColour.r, beamColour.g, beamColour.b, beamColour.r, beamColour.g, beamColour.b], o);
+      });
+      if (inches > 0) {
+        beamColour.set(BEAM_COLOURS[verdict] || BEAM_COLOURS[0]);
+        HP.set([sx + rx * inches, sy + ry * inches, sz + rz * inches], i * 3);
+        HC.set([beamColour.r, beamColour.g, beamColour.b], i * 3);
+      }
+    });
+    beamGeo.attributes.position.needsUpdate = beamGeo.attributes.color.needsUpdate = true;
+    hitGeo.attributes.position.needsUpdate = hitGeo.attributes.color.needsUpdate = true;
+    beamLines.visible = beamHits.visible = showBeams.checked;
+  }
+  // Which side of the robot a beam looks out of, from its cone's middle and the robot's heading
+  function beamSide(b, h) {
+    const a = ((Math.atan2(b[8], b[9]) * 180 / Math.PI - h) % 360 + 360) % 360;
+    return a < 45 || a >= 315 ? 'Front' : a < 135 ? 'Right' : a < 225 ? 'Back' : 'Left';
+  }
+
   // Solid blocks put on the field (sim3d/tools/field.py)
   for (const [x, y, z, w, l, h, turn] of SIM.blocks || []) {
     const block = new THREE.Mesh(new THREE.BoxGeometry(w, l, h), new THREE.MeshStandardMaterial({ color: 0x747b88, roughness: 0.8 }));
@@ -652,6 +708,7 @@ const SIM = /*SIM3D_DATA*/null;
     }
     truePath.geometry.setDrawRange(0, k + 1);
     beliefPath.geometry.setDrawRange(0, k + 1);
+    drawBeams(s);
     ghost.position.set(s[11], s[12], 0.08);
     ghost.rotation.z = -s[13] * Math.PI / 180;
     if (cameraSelect.value === 'follow') view.target.set(s[1], s[2], 4);
@@ -711,6 +768,11 @@ const SIM = /*SIM3D_DATA*/null;
         if (t.end.touched) extra += ', the robot is touching it';
       }
       rows += '<span class="k">Toggle ' + t.wall + '</span><span><i class="chip" style="background:' + hexColour(colour) + '"></i>' + colour + ' on top' + extra + '</span>';
+    }
+    for (const b of s[22] || []) {
+      const says = b[6] > 0 ? BEAM_SAYS[b[7]] : 'nothing in range';
+      rows += '<span class="k">' + beamSide(b, heading(s.slice(4, 8))) + ' sensor</span><span><i class="chip" style="background:' +
+        (BEAM_COLOURS[b[6] > 0 ? b[7] : 5]) + '"></i>' + (b[6] > 0 ? fmt(b[6]) + ' in · ' : '') + says + '</span>';
     }
     document.getElementById('now').innerHTML = rows;
     events.forEach((ev, i) => eventButtons[i].classList.toggle('past', ev.t <= s[0]));

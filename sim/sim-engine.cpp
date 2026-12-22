@@ -622,6 +622,7 @@ void fieldPieceTaken(double x, double y) {
 }
 double distanceMm(int32_t port) { auto it = distances().find(port); return it == distances().end() ? 9999 : it->second.mm; }
 uint32_t distanceTimestamp(int32_t port) { auto it = distances().find(port); return it == distances().end() ? 0 : it->second.stamp; }
+void mclReading(int32_t port, int what) { (void)port; (void)what; }  // the 2D replay draws no beams
 
 bool competitionEnabled() { return comp_enabled; }
 bool competitionAutonomous() { return comp_auton; }

@@ -204,7 +204,13 @@ std::map<int32_t, TrackerState>& trackers() { static std::map<int32_t, TrackerSt
 
 struct Reading { double ready_ms, mm; uint32_t stamp; };
 double BEAM_HALF_DEG = 14;  // the distance sensors' cone, either side of the middle, degrees. ESTIMATE (SIM3D_BEAM_HALF_DEG)
-struct DistanceState { DistanceMount mount{}; bool mounted = false; double mm = 9999; uint32_t stamp = 0; double next_sample = 0; std::deque<Reading> queue; };
+struct DistanceState {
+  DistanceMount mount{}; bool mounted = false; double mm = 9999; uint32_t stamp = 0; double next_sample = 0; std::deque<Reading> queue;
+  // For the replay: the last beam (the lens, the ray in the cone that found the nearest thing, how far; 0 = nothing
+  // in range) and what the MCL last did with a reading (rwsim::mclReading) and when
+  double from[3] = {0, 0, 0}, ray[3] = {0, 0, 0}, centre[3] = {0, 0, 0}, inches = 0;
+  int verdict = 0; double verdict_ms = -1e9;
+};
 std::map<int32_t, DistanceState>& distances() { static std::map<int32_t, DistanceState> m; return m; }
 
 RobotSetup robot;
@@ -849,10 +855,18 @@ void stepSensors() {
       for (int i = 0; i < 3; i++) ray[i] = R[3 * i] * dl[0] + R[3 * i + 1] * dl[1] + R[3 * i + 2] * dl[2];
       int geom = -1;
       double hit = mj_ray(m, d, from, ray, groups, 1, -1, &geom, nullptr);
-      if (hit >= 0 && hit < inches) inches = hit;
+      if (hit >= 0 && hit < inches) {
+        inches = hit;
+        for (int i = 0; i < 3; i++) ds.ray[i] = ray[i];
+      }
+    }
+    for (int i = 0; i < 3; i++) {
+      ds.from[i] = from[i];
+      ds.centre[i] = dir[i];
     }
     if (world.realistic) inches = inches * 1.012 + gauss(0.15 + 0.01 * inches);
     double mm = inches * 25.4;
+    ds.inches = (mm < 20 || mm > 2000) ? 0 : inches;
     ds.queue.push_back({now_ms + (world.realistic ? 40 : 0), (mm < 20 || mm > 2000) ? 9999 : mm, (uint32_t)now_ms});
   }
 }
@@ -896,6 +910,8 @@ struct Sample {
   std::vector<double> mech;  // each mechanism body's pose against its CAD pose, in the robot's frame (7 each)
   std::vector<double> ch;  // the spinning parts' angles (radians). V4: winch, carrier, axle, left wheels, right wheels
   std::string mov;        // field toggles that moved: [index, x, y, z, qw, qx, qy, qz], ...
+  std::string beams;      // each distance sensor: [lens x, y, z, ray x, y, z, inches (0 = nothing), the MCL's verdict,
+                          // the cone's middle x, y]
 };
 std::vector<Sample> samples;
 bool recording = false;
@@ -995,6 +1011,16 @@ void recordSample(bool all_pieces) {
     }
   }
   s.moved = moved;
+  for (auto& entry : distances()) {
+    const DistanceState& ds = entry.second;
+    if (!ds.mounted) continue;
+    int verdict = now_ms - ds.verdict_ms < 120 ? ds.verdict : 0;  // (a reading every 33 ms: older is no verdict now)
+    std::ostringstream b;
+    b << "[" << fmt3(ds.from[0]) << "," << fmt3(ds.from[1]) << "," << fmt3(ds.from[2]) << "," << fmt4(ds.ray[0]) << ","
+      << fmt4(ds.ray[1]) << "," << fmt4(ds.ray[2]) << "," << fmt(ds.inches) << "," << verdict << "," << fmt4(ds.centre[0]) << ","
+      << fmt4(ds.centre[1]) << "]";
+    s.beams += (s.beams.empty() ? "" : ",") + b.str();
+  }
   // The mechanisms: pose = robot^-1 x body x (its CAD pose)^-1, so that a CAD point p (robot frame) is now at
   // robot x pose x p
   const mjtNum* pr = d->xpos + 3 * robot_body;
@@ -1513,6 +1539,12 @@ double rotationSensorRpm(int32_t port) { return trackers()[port].rpm; }
 void fieldPieceTaken(double x, double y) { (void)x; (void)y; }  // the 3D field's pieces move for real
 double distanceMm(int32_t port) { auto it = distances().find(port); return it == distances().end() ? 9999 : it->second.mm; }
 uint32_t distanceTimestamp(int32_t port) { auto it = distances().find(port); return it == distances().end() ? 0 : it->second.stamp; }
+void mclReading(int32_t port, int what) {
+  auto it = distances().find(port);
+  if (it == distances().end()) return;
+  it->second.verdict = what;
+  it->second.verdict_ms = now_ms;
+}
 
 bool competitionEnabled() { return comp_enabled; }
 bool competitionAutonomous() { return comp_auton; }
@@ -1953,6 +1985,7 @@ std::string scoreReport(std::ostringstream& json) {
   data << "],\"toggles\":" << toggle_json.str() << ",\"believes\":" << (belief.x ? "true" : "false") << ",\"robotKg\":" << fmt3(m->body_subtreemass[robot_body]);
   if (!any_robot) data << ",\"flapSweep\":\"" << (flaps_sweep_down ? "down" : "up") << "\",\"clawDrag\":" << fmt3(CLAW_DRAG / NM)
        << ",\"pawlDeg\":" << fmt(PAWL_DEG) << ",\"flapPark\":" << fmt(FLAP_PARK_DEG) << ",\"flapStiff\":" << fmt4(FLAP_STIFF / NM);
+  data << ",\"beamHalf\":" << fmt(BEAM_HALF_DEG);
   data << ",\"shapes\":" << readFile(fieldFile("shapes.json")) << ",\"samples\":[";
   for (size_t i = 0; i < samples.size(); i++) {
     const Sample& s = samples[i];
@@ -1964,7 +1997,7 @@ std::string scoreReport(std::ostringstream& json) {
     for (size_t k = 0; k < s.mech.size(); k++) data << (k ? "," : "") << (k % 7 < 3 ? fmt3(s.mech[k]) : fmt4(s.mech[k]));
     data << "],[";
     for (size_t k = 0; k < s.ch.size(); k++) data << (k ? "," : "") << fmt3(s.ch[k]);
-    data << "],[" << s.mov << "]]";
+    data << "],[" << s.mov << "],[" << s.beams << "]]";
   }
   // The route as planned (sim/plan.h), in the field's coordinates as RW's position is: [time s, x, y, 1 if it starts]
   data << "],\"plan\":[";

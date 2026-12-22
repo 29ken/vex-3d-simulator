@@ -195,7 +195,16 @@ struct Beam {
     double toWall = 0;   // how far away the wall should be (nearest in the cone)
     double rx = 0, ry = 0;  // the ray in the cone that found it
     double lean = 0;     // inches the reading changes per radian of heading
+    int why = 0;         // why plan() turned it down: 3 too steep to the wall, 4 something in the way
 };
+
+// The simulators' replays draw each sensor's beam coloured by what the MCL did with its reading (the numbers are
+// rwsim::mclReading's). Nothing on the robot.
+#ifdef RW_SIM_PROS
+void tellSim(const DistanceSensor& m, int what) { rwsim::mclReading(m.sensor->index(), what); }
+#else
+void tellSim(const DistanceSensor&, int) {}
+#endif
 
 // Looks along one sensor's beam from where the robot thinks it was when the
 // reading was taken. False if the reading can't be used: the beam isn't near
@@ -212,7 +221,10 @@ bool plan(const DistanceSensor& m, double x, double y, double heading, double re
     bool middleXWall;
     wallDistance(sx, sy, b.bx, b.by, middleXWall);
     double incidence = std::acos(std::fmin(1.0, std::fabs(middleXWall ? b.bx : b.by))) * 180 / M_PI;
-    if (incidence > MAX_INCIDENCE_DEG) return false;
+    if (incidence > MAX_INCIDENCE_DEG) {
+        b.why = 3;
+        return false;
+    }
     toWall = coneDistance(sx, sy, a, xWall, b.rx, b.ry);
     // d(reading)/d(heading): the found ray's distance is (distance to the wall) / cos(its angle to square)
     double c = std::fabs(xWall ? b.rx : b.ry);
@@ -221,7 +233,10 @@ bool plan(const DistanceSensor& m, double x, double y, double heading, double re
     // out than BACK_TOGGLE_RANGE_IN its beam catches a toggle, if it lands on one.
     if (m.facing == 180 && toWall > BACK_TOGGLE_RANGE_IN) {
         double alongWall = xWall ? sy + b.by * toWall : sx + b.bx * toWall;
-        if (std::fabs(alongWall) < TOGGLE_HALF_IN + toWall * CONE_TAN) return false;
+        if (std::fabs(alongWall) < TOGGLE_HALF_IN + toWall * CONE_TAN) {
+            b.why = 4;
+            return false;
+        }
     }
     for (const Thing& t : things) {
         if (t.gone) continue;
@@ -229,7 +244,10 @@ bool plan(const DistanceSensor& m, double x, double y, double heading, double re
         double along = dx * b.bx + dy * b.by;
         if (along <= 0 || along - t.r > toWall) continue;  // behind the sensor, or past the wall
         double across = std::fabs(dx * b.by - dy * b.bx);
-        if (across <= t.r + along * CONE_TAN + EDGE_IN) return false;  // a goal, piece or loader in the beam
+        if (across <= t.r + along * CONE_TAN + EDGE_IN) {  // a goal, piece or loader in the beam
+            b.why = 4;
+            return false;
+        }
     }
     return true;
 }
@@ -374,11 +392,17 @@ void step() {
         reading *= m.scale * distance_sensor_scale;
         bool fresh = reading != sensor.reading;
         sensor.reading = reading;
-        if (!fresh || reading < MIN_RANGE_IN || reading > MAX_RANGE_IN) continue;
-        if (std::fabs(odom_turn_rate_dps) > MAX_TURN_DPS) continue;
+        if (!fresh) continue;
+        if (reading < MIN_RANGE_IN || reading > MAX_RANGE_IN || std::fabs(odom_turn_rate_dps) > MAX_TURN_DPS) {
+            tellSim(m, 5);
+            continue;
+        }
         const Pose& then = history[LAG_TICKS];
         Beam b;
-        if (!plan(m, then.x, then.y, then.heading, reading, b)) continue;
+        if (!plan(m, then.x, then.y, then.heading, reading, b)) {
+            tellSim(m, b.why);
+            continue;
+        }
         // How far out the position looks along that wall's axis (along the ray in the cone that found the wall)
         double toward = b.xWall ? b.rx : b.ry;  // signed: which way along the axis the wall is
         double off = (b.toWall - reading) * toward;
@@ -400,12 +424,14 @@ void step() {
                 (b.xWall ? spreadX : spreadY) = FIXED_SPREAD_IN;
                 sensor.count = 0;
                 relocations++;
+                tellSim(m, 2);
                 continue;
             }
         } else {
             sensor.count = 0;
         }
         weigh(b, x_pos - then.x, y_pos - then.y, odom_turn_rate_dps);
+        tellSim(m, 1);
         // A wall tells the robot its place along one axis: x for the left and right walls.
         if (b.xWall) tellsX = true;
         else tellsY = true;
