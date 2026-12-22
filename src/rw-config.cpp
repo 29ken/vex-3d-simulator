@@ -163,7 +163,12 @@ double profile_max_accel = 150;        // Speed up / slow down rate (in/s^2): lo
 double profile_turn_speed = 360;       // turnProfiled top speed (degrees/s)
 double profile_turn_accel = 1200;      // turnProfiled acceleration (degrees/s^2)
 double path_lookahead = 12;            // Pure pursuit lookahead (inches): bigger = smoother, smaller = tighter
-double path_max_lateral_accel = 120;   // Slows down in curves so the robot doesn't slide (in/s^2)
+// Slows down in curves so the robot doesn't slide (in/s^2). Under what the omni
+// wheels hold sideways: past it the robot slides out of a curve, and nothing on
+// the robot can see that (no sideways tracking wheel). 55 is under the 3D
+// simulator's 0.2 g (77 in/s^2, not measured: TODO.md, section 2); at 120 every
+// route slid about 4 in in its first bend. TODO: practice, with the sideways pull test.
+double path_max_lateral_accel = 55;
 
 // Driver control feel, used by driverTank(), driverArcade() and driverHolonomic()
 double driver_curve = 0;     // 0 = linear, higher = finer control at low stick values (2-6 is typical)
