@@ -11,3 +11,4 @@ Blue Solo AWP|62.61,4.86,270
 Blue Right 4|4.86,62.61,180
 Blue Right 5|4.86,62.61,180
 Blue Right AWP|4.86,62.61,180
+Skills|-62.61,-4.86,90

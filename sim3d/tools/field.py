@@ -54,7 +54,7 @@ def pieces():
         at = {m.group(1): ([float(v) for v in m.group(2).split()], [float(v) for v in m.group(3).split()]) for m in BODY.finditer(f.read())}
     out = []
     for name, kind, low, high in rows:
-        if name == 'preload':
+        if name == 'preload' or '_ml' in name:  # the preload and the match loads (pin_ml*, cup_ml*) start off the field
             continue
         (x, y, z), (w, a, b, c) = at[name]
         up = 1 - 2 * (a * a + b * b) / (w * w + a * a + b * b + c * c)      # its axis, up or down

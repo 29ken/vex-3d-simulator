@@ -127,6 +127,8 @@ struct Thing {
     bool gone = false;   // taken by the robot, or the beams have gone through where it stood
     int missed = 0;      // readings running that went through where it stands
 };
+constexpr double TAKEN_WITHIN_IN = 1.6;  // mclTaken(): the listed thing this near the place is the piece that was taken
+constexpr double KNOCKED_R = 5.0;        // ...and a neighbour it knocked may be anywhere this near where it stood, in
 constexpr double CUP_SIDE = 0.52, PIN_IN_CUP_BACK = 0.6, PIN_ON_GOAL_SIDE = 1.02;
 #define WALL_STACK(x, y) {x, y, 1.58, CUP_SIDE, PIN_IN_CUP_BACK}
 #define BARE_CUP(x, y) {x, y, 1.58, CUP_SIDE, -1}
@@ -1005,7 +1007,15 @@ void mclTaken(double x, double y, double within) {
 #ifdef RW_SIM_PROS
     rwsim::fieldPieceTaken(x, y);  // the simulator's sensors stop seeing it too
 #endif
+    // The piece itself is gone. What stood beside it within `within` (the bare cups either side of a wall stack)
+    // has been knocked, not taken: it is still about there, tipped over or rolled a few inches, so it stays on
+    // the map as something that can't be measured from, KNOCKED_R wide. Dropped from the map instead, a reading
+    // off one looked like the wall 2 to 3 in nearer, and three of those running moved the position that far
+    // (3D sim: 1.7 in off at the red goal after the wall stack beside it, in most runs of Red Left 5).
     for (Thing& t : things) {
-        if (!t.goal && std::hypot(t.x - x, t.y - y) < within) t.gone = true;
+        if (t.goal) continue;
+        double away = std::hypot(t.x - x, t.y - y);
+        if (away < TAKEN_WITHIN_IN) t.gone = true;
+        else if (away < within) { t.vague = true; t.r = KNOCKED_R; }
     }
 }

@@ -103,6 +103,9 @@ MIN_BAND = 0.01
 # Where the two halves of a piece meet: a cup's halves at their narrow ends, a pin's at their flanges. Each half
 # reaches a little past the join into the other one (a pin's tabs, a cup's socket); its collision shape stops at
 # the join, where the other half's takes over.
+# The match loads' row, outside the left wall by red's corner loader (field inches)
+MATCH_LOADS = 7
+MATCH_LOAD_ROW_X, MATCH_LOAD_ROW_Y, MATCH_LOAD_ROW_STEP = -82.0, -64.0, 4.0
 JOIN_END = {'cup_half': 'high', 'pin_half': 'low'}
 
 
@@ -635,7 +638,8 @@ def write_pieces(out_dir, pieces, collision, meshes, shapes):
         join, far = (high, low) if JOIN_END[name] == 'high' else (low, high)
         return (T @ np.append(join, 1))[:3], (T @ np.append(far, 1))[:3]
 
-    preload = None
+    preload = loadcup = None
+    loadcup_z = 3.238
     for i, p in enumerate(pieces):
         name = p['kind'] + '_half'
         Ts = [np.array(h['T']) for h in p['halves']]
@@ -684,11 +688,24 @@ def write_pieces(out_dir, pieces, collision, meshes, shapes):
         out.append('    </body>')
         if p['kind'] == 'pin' and B[2, 2] > 0.99 and not preload:
             preload = out[-(3 + len(Ts) * len(collision[name])):-1]  # its joint, inertia and shapes
+        if p['kind'] == 'cup' and B[2, 2] > 0.99 and b == 0 and not loadcup:
+            loadcup = out[-(3 + len(Ts) * len(collision[name])):-1]  # a cup standing gray half down
+            loadcup_z = origin[2]
     # The preload: a red/yellow pin (game manual <SG5>; the engine makes it blue/yellow for a blue auton), standing
     # off the field until the robot takes it
     out.append('    <body name="preload" pos="-90 0 3.3">')
     out += preload
     out.append('    </body>')
+    # The match loads (game manual: 7 pins and 7 cups, brought in through the loaders): standing in a row outside
+    # the left wall by red's corner loader, asleep, until the engine's loading team member hands them out (skills)
+    for k in range(MATCH_LOADS):
+        y = MATCH_LOAD_ROW_Y + MATCH_LOAD_ROW_STEP * k
+        out.append('    <body name="cup_ml%d" pos="%g %g %.6g" sleep="init">' % (k + 1, MATCH_LOAD_ROW_X, y, loadcup_z))
+        out += loadcup
+        out.append('    </body>')
+        out.append('    <body name="pin_ml%d" pos="%g %g 3.3" sleep="init">' % (k + 1, MATCH_LOAD_ROW_X - 4, y))
+        out += preload
+        out.append('    </body>')
     out += ['  </worldbody>', '</mujoco>']
     open(os.path.join(out_dir, 'pieces.xml'), 'w').write('\n'.join(out) + '\n')
 
@@ -889,6 +906,10 @@ def main():
             b = p['bottom_half']
             f.write('%s %s %s %s\n' % (p['name'], p['kind'], p['halves'][b]['colour'], p['halves'][1 - b]['colour']))
         f.write('preload pin yellow red\n')
+        # The match loads: 3 red/yellow pins and 4 blue/yellow (game manual, skills), and 7 cups
+        for k in range(MATCH_LOADS):
+            f.write('cup_ml%d cup gray clear\n' % (k + 1))
+            f.write('pin_ml%d pin %s yellow\n' % (k + 1, 'red' if k < 3 else 'blue'))
     print('Wrote field.xml, pieces.xml, pieces.txt, shapes.json, pieces.json and the meshes to %s' % os.path.abspath(out_dir))
 
 

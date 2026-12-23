@@ -279,6 +279,23 @@ int preload_index = -1;
 // Goals (from the field model's goal_top bodies)
 struct Goal { std::string name; double x, y, top; };
 std::vector<Goal> goals;
+std::vector<std::map<std::string, int>> goal_shown;  // per goal, the pin halves that show, by colour (scoreReport() fills it)
+std::vector<std::map<std::string, int>> goal_halves; // per goal, every half of the pins on it, by colour, showing or not
+
+// ---- Robot Skills (the 60 s run on your own; an auton whose name starts with "Skills") ----
+// The field starts with every goal empty (game manual, skills set-up), the preload is the red/yellow pin with its
+// yellow half up, and the 7 match-load pins and 7 cups (pieces.xml's pin_ml* and cup_ml*, standing in a row outside
+// the left wall) come in at red's corner loader: the loading team member stands the next one on the tiles at the
+// loader's mouth LOADER_WAIT_MS after the last one was taken and the robot has left. ESTIMATES, both: where a loaded
+// piece ends up for the robot to take (the loader's own shape is only a hull here), and how quick the person is.
+bool skills_run = false;
+struct MatchLoad { int cup, pin; };       // indexes into pieces; cup -1: a bare pin
+std::vector<MatchLoad> match_loads;
+size_t next_match_load = 0;
+double loader_clear_since = 0;            // since when nothing has stood at the loader's mouth and the robot has been away, ms
+double LOADER_SPOT_X = -64.7, LOADER_SPOT_Y = -58.7632;  // where a loaded piece stands: against the front of loader_3 (its hull reaches x = -66.46)
+double LOADER_WAIT_MS = 1500;
+const double MIDFIELD_HALF = 23.55;       // the Midfield taken as the square between the four red/blue Cup+Pins on its edges. ESTIMATE: check the manual
 
 // The field's toggles (sim3d/model/field.xml): bodies that roll on their mounts. Each has a site at the middle
 // of each of its three faces, named <toggle>_face_<colour>: the highest one is the colour on top.
@@ -1245,6 +1262,80 @@ void checkToggles() {
   }
 }
 
+// ---- Robot Skills ----
+// Stands a piece upright at a place, at rest. Pieces off the field are asleep, and a sleeping body moved by hand
+// leaves its shapes behind (MuJoCo only refreshes awake bodies), so it is woken first, the way MuJoCo wakes one
+// itself: a force on it (a thousandth of a newton's worth, upward). movePieces() then moves it, next tick.
+struct PieceMove { int piece; double x, y, z; std::string note; };
+std::vector<PieceMove> piece_moves;
+void putPiece(int piece, double x, double y, double z, const std::string& note = "") {
+  d->xfrc_applied[6 * pieces[piece].body + 2] = 1e-3;
+  piece_moves.push_back({piece, x, y, z, note});
+}
+// Every 10 ms: the moves whose pieces are awake by now
+void movePieces() {
+  for (size_t k = 0; k < piece_moves.size();) {
+    const PieceMove& mv = piece_moves[k];
+    const Piece& p = pieces[mv.piece];
+    if (d->body_awake[p.body] != mjS_AWAKE) { k++; continue; }
+    int jnt = m->body_jntadr[p.body];
+    mjtNum* q = d->qpos + m->jnt_qposadr[jnt];
+    q[0] = mv.x; q[1] = mv.y; q[2] = mv.z;
+    q[3] = 1; q[4] = q[5] = q[6] = 0;
+    for (int i = 0; i < 6; i++) d->qvel[m->jnt_dofadr[jnt] + i] = 0;
+    d->xfrc_applied[6 * p.body + 2] = 0;
+    if (!mv.note.empty()) events.push_back(at() + "  " + mv.note);
+    piece_moves.erase(piece_moves.begin() + k);
+  }
+}
+
+void setUpSkills() {
+  skills_run = true;
+  auto find = [](const std::string& name) { for (size_t i = 0; i < pieces.size(); i++) if (pieces[i].name == name) return (int)i; return -1; };
+  // Every goal empty: the pins that start on the black goals and the centre goal stand outside the left wall
+  int parked = 0;
+  for (const Goal& g : goals)
+    for (const Piece& p : pieces) {
+      if (std::hypot(d->xpos[3 * p.body] - g.x, d->xpos[3 * p.body + 1] - g.y) > 1.2) continue;
+      putPiece((int)(&p - &pieces[0]), -82, 20 + 4 * parked++, p.half_length + 0.05);
+    }
+  // The preload: the red/yellow pin, yellow half up (its red half goes down into the goal)
+  if (preload_index >= 0) { pieces[preload_index].colour[0] = "red"; pieces[preload_index].colour[1] = "yellow"; }
+  // The match loads, in the order the loading team member brings them (the route's order, src/auton/routes.cpp):
+  // a Cup with a red/yellow pin; a bare blue/yellow pin, yellow up (the first on the second goal: its blue half
+  // goes down into the goal); two more Cups with red/yellow pins; three Cups with blue/yellow pins
+  const int order[7][2] = {{1, 1}, {0, 4}, {2, 2}, {3, 3}, {4, 5}, {5, 6}, {6, 7}};  // cup_ml (0: none), pin_ml
+  for (auto& o : order) {
+    MatchLoad l{o[0] ? find("cup_ml" + std::to_string(o[0])) : -1, find("pin_ml" + std::to_string(o[1]))};
+    if (l.pin >= 0 && (!o[0] || l.cup >= 0)) match_loads.push_back(l);
+  }
+  if (match_loads.empty()) std::fprintf(stderr, "Note: the field model has no match loads (pin_ml*, cup_ml*): the loader stays empty\n");
+  if (const char* e = std::getenv("SIM3D_LOADER_WAIT_MS")) LOADER_WAIT_MS = std::atof(e);
+  loader_clear_since = now_ms;
+}
+
+// Every 10 ms of a skills run: the loading team member
+void checkLoader() {
+  movePieces();
+  if (next_match_load >= match_loads.size() || !piece_moves.empty()) return;
+  bool clear = std::hypot(d->xpos[3 * robot_body] - LOADER_SPOT_X, d->xpos[3 * robot_body + 1] - LOADER_SPOT_Y) > 16;  // the robot has left
+  for (const Piece& p : pieces)
+    if (std::hypot(d->xpos[3 * p.body] - LOADER_SPOT_X, d->xpos[3 * p.body + 1] - LOADER_SPOT_Y) < 5) clear = false;      // something stands there still
+  if (!clear) { loader_clear_since = now_ms; return; }
+  if (now_ms - loader_clear_since < LOADER_WAIT_MS) return;
+  const MatchLoad& l = match_loads[next_match_load++];
+  const Piece& pin = pieces[l.pin];
+  std::string note = "match load " + std::to_string(next_match_load) + " at the loader: ";
+  if (l.cup >= 0) {
+    const Piece& cup = pieces[l.cup];
+    putPiece(l.cup, LOADER_SPOT_X, LOADER_SPOT_Y, cup.half_length + 0.01, note + describe(cup) + " with " + describe(pin));
+    putPiece(l.pin, LOADER_SPOT_X, LOADER_SPOT_Y, cup.half_length + 0.01 + 3.345);  // standing in the cup's clear half, as the loose Cup+Pins do
+  } else {
+    putPiece(l.pin, LOADER_SPOT_X, LOADER_SPOT_Y, pin.half_length + 0.01, note + describe(pin) + ", no cup");
+  }
+  loader_clear_since = now_ms;
+}
+
 void stepSensors() {
   // Heading from the robot's turn (clockwise from +y), counted on past 360
   const mjtNum* R = d->xmat + 9 * robot_body;
@@ -1338,6 +1429,7 @@ void physicsStep() {
   if (std::fmod(now_ms, 10.0) < 0.5) {
     checkClaw();
     checkToggles();
+    if (skills_run) checkLoader();
   }
 }
 
@@ -2260,6 +2352,10 @@ void startRecording(const std::string& name, const std::string& viewer, const st
   output_path = output.rfind("sim/out/", 0) == 0 ? "sim3d/out/" + output.substr(8) : output;
   // The preload (game manual <SG5>: a red/yellow pin, blue/yellow for blue), the alliance's half up (ESTIMATE)
   if (preload_index >= 0 && name.rfind("Blue", 0) == 0) pieces[preload_index].colour[1] = "blue";
+  if (name.rfind("Skills", 0) == 0 || std::getenv("SIM3D_SKILLS")) {
+    setUpSkills();
+    if (world.time_limit_s == SIM_SECONDS) world.time_limit_s = 60;  // a skills run is a minute, unless --time says otherwise
+  }
   record_start = now_ms;
   next_record = now_ms;
   recording = true;
@@ -2279,9 +2375,11 @@ std::string readFile(const std::string& path) {
 std::string scoreReport(std::ostringstream& json) {
   std::ostringstream text;
   json << "[";
+  goal_shown.assign(goals.size(), {});
+  goal_halves.assign(goals.size(), {});
   for (size_t k = 0; k < goals.size(); k++) {
     const Goal& g = goals[k];
-    std::map<std::string, int> shown;
+    std::map<std::string, int>& shown = goal_shown[k];
     std::vector<std::string> on;
     for (size_t i = 0; i < pieces.size(); i++) {
       const Piece& p = pieces[i];
@@ -2292,6 +2390,8 @@ std::string scoreReport(std::ostringstream& json) {
       if (top < g.top) continue;
       on.push_back(describe(p));
       if (p.kind != "pin") continue;
+      goal_halves[k][p.colour[0]]++;
+      goal_halves[k][p.colour[1]]++;
       double a[3];
       bodyAxis(p.body, a);
       for (int h = 0; h < 2; h++) {
@@ -2325,6 +2425,42 @@ std::string scoreReport(std::ostringstream& json) {
   return text.str();
 }
 
+// A red skills run's score, from the pins on the goals (scoreReport() first) and the toggles: each red half 5;
+// each yellow half 10 where the toggle of that goal's quadrant shows red and counts (seated, not touched by the
+// robot); 8 for the robot ending in the Midfield (its centre inside). Blue halves: nothing. A goal's quadrant is
+// the wall it is nearest (the field's diagonals divide them); the centre goal has none.
+// Counted two ways, because which halves count is not settled here:
+//   `every`: every half of every pin on a goal. 66799T's own run adds up to its published 118 only this way
+//            (their preload's red half, down inside the goal, and the pins under cups all have to count).
+//   `shown`: only the halves that show, as this simulator has read <SC3> so far (not down inside a goal, not
+//            inside a cup's gray half): a tower of Cup+Pins then scores about one half a pin.
+// TODO: settle it from the manual. The route is the same either way.
+int skillsScore(const std::vector<std::map<std::string, int>>& halves, std::string& text) {
+  std::ostringstream out;
+  int total = 0;
+  for (size_t k = 0; k < goals.size() && k < halves.size(); k++) {
+    const Goal& g = goals[k];
+    auto count = [&](const char* c) { auto it = halves[k].find(c); return it == halves[k].end() ? 0 : it->second; };
+    int red = count("red"), yellow = count("yellow");
+    if (!red && !yellow) continue;
+    std::string wall = std::hypot(g.x, g.y) < 3 ? "" : std::fabs(g.x) > std::fabs(g.y) ? (g.x < 0 ? "-x wall" : "+x wall") : (g.y < 0 ? "-y wall" : "+y wall");
+    bool owned = false;
+    std::string up = "none";
+    for (const Toggle& t : toggles)
+      if (t.wall == wall && !t.faces.empty()) { up = toggleColourUp(t); owned = up == "red" && toggleSeated(t) && !toggleTouchedByRobot(t); }
+    int points = 5 * red + (owned ? 10 * yellow : 0);
+    total += points;
+    out << "      " << g.name << ": " << red << " red x 5 + " << yellow << " yellow x " << (owned ? 10 : 0)
+        << (wall.empty() ? " (no quadrant)" : " (the " + wall + "'s toggle: " + up + (owned || up != "red" ? "" : ", but not seated or the robot is on it") + ")") << " = " << points << "\n";
+  }
+  double rx = d->xpos[3 * robot_body], ry = d->xpos[3 * robot_body + 1];
+  bool midfield = std::fabs(rx) < MIDFIELD_HALF && std::fabs(ry) < MIDFIELD_HALF;
+  if (midfield) total += 8;
+  out << "      the robot " << (midfield ? "ended in the Midfield: 8" : "did not end in the Midfield: 0") << "\n";
+  text = out.str();
+  return total;
+}
+
 [[noreturn]] void finishRun(const std::string& reason) {
   recordSample(false);
   double duration = (now_ms - record_start) / 1000.0;
@@ -2341,6 +2477,12 @@ std::string scoreReport(std::ostringstream& json) {
   }
   std::ostringstream score_json;
   std::string score = scoreReport(score_json);
+  std::string skills_text, skills_shown_text;
+  int skills_points = skills_run ? skillsScore(goal_halves, skills_text) : 0;              // every half of every pin on a goal
+  int skills_shown_points = skills_run ? skillsScore(goal_shown, skills_shown_text) : 0;   // only the halves that show
+  size_t pins_on_goals = 0;
+  for (auto& g : goal_halves) for (auto& e : g) pins_on_goals += e.second;
+  pins_on_goals /= 2;
   // The toggles at the end: the colour on top, and whether it counts (<SC4>: seated and not touched by a robot)
   std::ostringstream toggle_json, toggle_text;
   toggle_json << "[";
@@ -2529,7 +2671,7 @@ std::string scoreReport(std::ostringstream& json) {
        << ",\"codeStart\":" << (code_start_known ? "[" + fmt(code_start_x) + "," + fmt(code_start_y) + "," + fmt(code_start_h) + "]" : std::string("null"))
        << ",\"endHeadingError\":" << fmt(end_heading_error) << ",\"liftSag\":" << fmt(lift_sag_most)
        << ",\"holding\":" << quoted(claw.held >= 0 ? describe(pieces[claw.held]) : "") << ",\"goals\":" << score_json.str()
-       << ",\"toggles\":" << toggle_json.str() << ",\"events\":[";
+       << ",\"toggles\":" << toggle_json.str() << (skills_run ? ",\"skillsScore\":" + std::to_string(skills_points) + ",\"skillsScoreShown\":" + std::to_string(skills_shown_points) + ",\"pinsOnGoals\":" + std::to_string(pins_on_goals) : std::string()) << ",\"events\":[";
     for (size_t i = 0; i < events.size(); i++) js << (i ? "," : "") << quoted(events[i]);
     js << "],\"settings\":{";
     const char* comma = "";
@@ -2565,6 +2707,11 @@ std::string scoreReport(std::ostringstream& json) {
     std::printf("  The lift sank up to %.2f in (at %.2f s) while the code sent its motors 0 V (SIM3D_LIFT_IDLE: sim3d/README.md)\n", lift_sag_most, lift_sag_at / 1000);
   std::printf("  On the goals at the end:\n%s", score.c_str());
   std::printf("%s", toggle_text.str().c_str());
+  if (skills_run) {
+    std::printf("  Skills: %zu pins on goals; match loads brought to the loader: %zu of %zu\n", pins_on_goals, next_match_load, match_loads.size());
+    std::printf("    Skills score, every pin half on a goal counted (66799T's 118 adds up this way): %d\n%s", skills_points, skills_text.c_str());
+    std::printf("    Skills score, only the halves that show counted (this simulator's reading of <SC3>): %d\n", skills_shown_points);
+  }
   std::string sideways = side_model_2d ? std::string("sideways the 2D simulator's skid") : fmt(SIDE_GRIP) + (side_model_wheels ? " sideways at each wheel" : " sideways");
   if (any_robot)
     std::printf("  ESTIMATES used: %sgrip %.2f forward and %s, frictions as V4's (sim3d/README.md)\n",

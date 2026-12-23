@@ -71,6 +71,14 @@ constexpr int WALL_PUSH_MS = 150;                   // ...for this long at most
 constexpr int WALL_GRIP_WAIT_MS = 500;              // waits this long at most for the rollers to stall on the stack
 constexpr int WALL_GRIP_STEADY_MS = 80;             // ...stalled this long in a row counts (40 lifted a cup still 0.5 in short of its seat: it hung 3.3 in low)
 constexpr int WALL_PULL_MS = 800;                   // rollers at full power this long from the push on, stalled or not (TODO: practice)
+// A match load at a loader (skills). TODO: practice, all of these: no real loader has been driven at
+constexpr double LOADER_RUN_SPEED = 24;            // the drive in at the piece, in/s
+constexpr double LOADER_STOP_SHORT = 0.6;          // the drive in ends with the piece this far ahead of its seat in the claw, in (the rollers draw it the rest)
+constexpr int LOADER_GRIP_WAIT_MS = 600;           // waits this long at most for the rollers to stall on the piece
+constexpr int LOADER_GRIP_STEADY_MS = 80;          // ...stalled this long in a row counts
+constexpr double LOADER_BACK_OUT_IN = 7;           // straight back off the loader before anything else, in
+constexpr double LOADER_LIFT_AFTER_IN = 2.5;       // the lift starts up once it has backed this far: the loader's frame stands over where the piece was
+constexpr double LOADER_BACK_OUT_VOLTS = 8;
 constexpr double WALL_NEIGHBOURS_WITHIN = 4;         // the cups either side of a wall stack stand 3.15 in from it, in
 constexpr double WALL_LINE_UP_BACK_MIN = 6;         // backOntoWallStackRun() reverses at least this far off the goal (room to turn), in
 constexpr double WALL_LINE_UP_BACK_MAX = 20;        // ...and at most this far
@@ -313,6 +321,7 @@ void stopAndHold() {
 // shoves the robot 0.15 in off the wall without it, and pushes the toggle close to a second flip. Prints the start;
 // the terminal names goals and pieces as the route does, for Red Left. The next move has to drive off the wall:
 // a toggle only counts once no robot touches it.
+static double periodSeconds = AUTON_SECONDS;  // how long this run is: the autonomous period, or a skills run's minute
 void startAtToggle(Pt robotCentre, double heading, double firstLift) {
     Pt centre = onField(robotCentre);
     setPose(centre.x, centre.y, onField(heading));
@@ -320,6 +329,7 @@ void startAtToggle(Pt robotCentre, double heading, double firstLift) {
     mclEnable(true);
     stepStartedMs = pros::millis();
     autonStartedMs = stepStartedMs;
+    periodSeconds = AUTON_SECONDS;  // (skills() makes it a minute with runFor())
     clawGrab();
     driveChassis(-TOGGLE_PRESS_VOLTS, -TOGGLE_PRESS_VOLTS);
     flipToggleToOurColour();
@@ -328,7 +338,8 @@ void startAtToggle(Pt robotCentre, double heading, double firstLift) {
     liftTo(firstLift);
 }
 
-double secondsLeftInAuton() { return AUTON_SECONDS - (pros::millis() - autonStartedMs) / 1000.0; }
+void runFor(double seconds) { periodSeconds = seconds; }
+double secondsLeftInAuton() { return periodSeconds - (pros::millis() - autonStartedMs) / 1000.0; }
 
 bool timeForAnotherPiece(double needs, const char* what) {
     double left = secondsLeftInAuton();
@@ -571,6 +582,48 @@ void backAway(double inchesStraight, std::vector<Waypoint> thenThrough) {
     }
     if (!thenThrough.empty()) followPathThrough(thenThrough, BACKWARDS, STOP_AT_END, BACK_AWAY_PATH_SPEED);
     logStep("back away");
+}
+
+// Takes the match load standing at a loader's mouth (skills): a Cup+Pin or a bare pin on the tiles, against the
+// loader's front. The robot should already be on the line square to the wall through `piece`, a foot or so out
+// and facing it (the routes stop and turn first). It drives in slowly with the lift down and the rollers pulling,
+// pushes on lightly until the rollers have stalled on the piece, backs straight out LOADER_BACK_OUT_IN, and starts
+// the lift up to `nextLift` once it is LOADER_LIFT_AFTER_IN back. False: the rollers never stalled (nothing there).
+bool grabFromLoader(Pt piece, double facingWall, double nextLift) {
+    liftTo(LIFT_GRAB);
+    clawGrab();
+    waitForLift(LIFT_GRAB, LIFT_CLOSE_ENOUGH_TO_GRAB, 1500);
+    Pt grabAt = pointAhead(piece, facingWall, -(CLAW_REACH + LOADER_STOP_SHORT));  // the robot's centre with the piece just short of its seat
+    clawPullIn(WALL_PULL_MS);
+    followPathThrough({{grabAt.x, grabAt.y, LOADER_RUN_SPEED / TOP_SPEED}}, FORWARDS, STOP_AT_END, LOADER_RUN_SPEED);
+    logStep("to the loader");
+    clawPullIn(WALL_PULL_MS);
+    bool gripped = false;
+    driveChassis(cappedVolts(WALL_PUSH_VOLTS), cappedVolts(WALL_PUSH_VOLTS));
+    for (int waited = 0, squeezed = 0; waited < LOADER_GRIP_WAIT_MS && !gripped; waited += 10) {
+        squeezed = clawSqueezing() ? squeezed + 10 : 0;
+        gripped = squeezed >= LOADER_GRIP_STEADY_MS;
+        if (waited >= WALL_PUSH_MS) driveChassis(0, 0);
+        pros::delay(10);
+    }
+    driveChassis(0, 0);
+    Pt pieceOnField = onField(piece);
+    if (gripped) mclTaken(pieceOnField.x, pieceOnField.y, 2);
+    // Straight back, by RW's driveTo() (it ramps down into its stop: cut off from full reverse and braked, the
+    // robot skidded 4 in on locked wheels that the odometry never saw). The lift starts up once it is
+    // LOADER_LIFT_AFTER_IN back.
+    auto inches = [] { return (getLeftRotationDegree() + getRightRotationDegree()) / 2 / 360.0 * wheel_distance_in; };
+    double from = inches();
+    runAsync([] { driveTo(-LOADER_BACK_OUT_IN, timeLimitMs(LOADER_BACK_OUT_IN), true, cappedVolts(LOADER_BACK_OUT_VOLTS)); });
+    pros::delay(30);
+    for (bool lifting = false; isMotionRunning(); pros::delay(10)) {
+        if (!lifting && from - inches() >= LOADER_LIFT_AFTER_IN) { liftTo(nextLift); lifting = true; }
+    }
+    liftTo(nextLift);
+    stopAndHold();  // driveTo() ends still rolling back at about 18 in/s: turned on the spot from that, the robot slid 5 in (3D sim)
+    logStep("match load");
+    say("Match load at %s: %s\n", piece.name, gripped ? "gripped" : "no grip felt");
+    return gripped;
 }
 
 // Takes the Cup+Pin stack at `stack` off its wall, after the `through` points, with the lift down and the rollers
