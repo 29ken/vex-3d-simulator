@@ -2,9 +2,6 @@
 
 namespace auton {
 
-// TEMPORARY sweep hook (simulator only): TUNE_<NAME> in the environment overrides a number
-#include <cstdlib>
-static double tune(const char* name, double value) { const char* e = std::getenv(name); return e ? std::atof(e) : value; }
 constexpr double GRAB_SPEED = 45;         // speed through a loose piece, in/s. TODO: practice
 constexpr double GRAB_SLOW_BEFORE = 6.5;  // down to GRAB_SPEED this far before the piece reaches the claw, in
 constexpr double GRAB_ROLL_PAST = 1.0;    // the path ends with the claw this far past the piece, in
@@ -69,11 +66,10 @@ constexpr double WALL_STRAIGHT_IN = 4.5;            // length of the straight ru
 constexpr double WALL_STRAIGHT_FRACTION = 0.45;     // speed onto that straight, fraction of TOP_SPEED
 constexpr double WALL_ARRIVE_FRACTION = 0.2;        // speed arriving at the stack
 constexpr double WALL_STOP_OFF_WALL = 0.5;          // the drive in ends with the front brace this far off the wall, in (the rollers reach the stack 1.5 in sooner)
-constexpr double WALL_SWING_RADIUS = 7;             // radius of the back-out, at the robot's centre, in. At 5 the front corner on the goal's side swung over the goal's base and caught on it (3D sim, 3 runs in 24), at 6 on a black goal's stand; 9 and 12 end too far out for the turn to the goal. TODO: practice
 constexpr double WALL_PUSH_VOLTS = 2.5;             // light push on toward the stack while waiting for the rollers to have it
 constexpr int WALL_PUSH_MS = 150;                   // ...for this long at most
 constexpr int WALL_GRIP_WAIT_MS = 500;              // waits this long at most for the rollers to stall on the stack
-constexpr int WALL_GRIP_STEADY_MS = 40;             // ...stalled this long in a row counts
+constexpr int WALL_GRIP_STEADY_MS = 80;             // ...stalled this long in a row counts (40 lifted a cup still 0.5 in short of its seat: it hung 3.3 in low)
 constexpr int WALL_PULL_MS = 800;                   // rollers at full power this long from the push on, stalled or not (TODO: practice)
 constexpr double WALL_NEIGHBOURS_WITHIN = 4;         // the cups either side of a wall stack stand 3.15 in from it, in
 constexpr double WALL_LINE_UP_BACK_MIN = 6;         // backOntoWallStackRun() reverses at least this far off the goal (room to turn), in
@@ -585,14 +581,15 @@ void backAway(double inchesStraight, std::vector<Waypoint> thenThrough) {
 //     side it comes from, slowing to WALL_ARRIVE_FRACTION. The claw's centre line passes WALL_AIM_TO_SIDE beside
 //     the stack. The path is followed from wherever the robot is, so it should start near that line and facing
 //     roughly down it: the routes stop and turn first (after the preload, and backOntoWallStackRun()).
-//  2. It pushes on lightly until the rollers have stalled on the stack (clawSqueezing()), WALL_GRIP_WAIT_MS at
-//     most. Only if they gripped is the distance sensors' map told the stack and the cups beside it are gone.
-//  3. The lift starts up, and it backs out round a tight circle, tail first along the wall, until it is
-//     `backOutDeg` off square. It can't turn on the spot anywhere between the wall and the goal (1.44 in to spare
-//     in all). At BACK_OUT_TO_TURN (125) it can: 3.3 in clear of the goal and 2.1 of the wall, on paper. At
-//     BACK_OUT_ALONG_WALL (90) it slows into ending parallel to the wall, for a toggle next.
+//  2. It pushes on lightly, rollers at full power, until they have been stalled on the stack for
+//     WALL_GRIP_STEADY_MS (clawSqueezing()), WALL_GRIP_WAIT_MS at most. Only if they gripped is the distance
+//     sensors' map told the stack and the cups beside it are gone.
+//  3. The lift starts up and it backs out with swingOutFromWall(): a short pivot away from the wall, a short
+//     straight reverse, then a second pivot, until it is `backOutDeg` off square. It never turns on the spot in
+//     the gap between the wall and the goal (1.44 in to spare in all), and its front corner stays off the goal's
+//     base. At BACK_OUT_ALONG_WALL (90) it ends parallel to the wall, for a toggle next.
 // Nothing here feels the wall: the run is as good as the robot's idea of where it is, about an inch.
-// 3D simulator, Red Left 5 over 24 runs: the first stack was taken and placed in 21, the second in 20.
+// 3D simulator, Red Left 4 over 24 runs: both stacks taken and placed in all 24.
 
 // The straight run at a wall stack, in the route's coordinates: the heading it is driven at, WALL_GRAB_DEG off
 // square to the wall on the side the robot comes from, and the point the claw's centre line runs through.
@@ -647,7 +644,9 @@ void backOntoWallStackRun(Pt stack) {
 //     front corner on the goal's side stays where it is instead of swinging out at the goal.
 //  2. Straight back along the wall for WALL_BACK_STRAIGHT_IN, holding the heading the pivot was after: the front
 //     corner passes the goal's side before the robot turns any further.
-//  3. A reverse curve the rest of the way: both sides backwards, the side by the wall slower.
+//  3. A second pivot the rest of the way: the side away from the wall reverses at full volts, the side by the wall
+//     drives forward at WALL_BACK_OUT_INNER of that, cut off WALL_BACK_OUT_ROLLS_ON_DEG early (it rolls on). A
+//     wide reverse curve here instead ran the robot 18 in up the wall.
 // One arc all the way (RW's curveCircle(), radius 4 to 7 in, 9 or 12 V) carried the robot 5 in toward the goal
 // while it turned, and the front corner on the goal's side went over the goal's base in every run of 24: mostly
 // it slid across, 1 run in 12 the front brace stayed up on the base, the front wheels came off the tiles and
@@ -664,21 +663,21 @@ static void swingOutFromWall(double routeHeading, double stopEarlyDeg) {
         if (clockwise) driveChassis(cappedVolts(byWall), cappedVolts(awayFromWall));
         else driveChassis(cappedVolts(awayFromWall), cappedVolts(byWall));
     };
-    double pivotDeg = std::min(tune("TUNE_PIVOT_DEG", WALL_PIVOT_DEG), turnBy);
-    double pivotV = tune("TUNE_PIVOT_V", WALL_PIVOT_VOLTS), backV = tune("TUNE_BACK_V", WALL_BACK_OUT_VOLTS);
+    double pivotDeg = std::min(WALL_PIVOT_DEG, turnBy);
+    double pivotV = WALL_PIVOT_VOLTS, backV = WALL_BACK_OUT_VOLTS;
     int waited = 0;
-    for (; waited < WALL_PIVOT_MAX_MS && turned() < pivotDeg - tune("TUNE_PIVOT_EARLY", WALL_PIVOT_STOP_EARLY_DEG); waited += 10) {
-        drive(-pivotV, pivotV * tune("TUNE_PIVOT_IN", WALL_PIVOT_INNER));
+    for (; waited < WALL_PIVOT_MAX_MS && turned() < pivotDeg - WALL_PIVOT_STOP_EARLY_DEG; waited += 10) {
+        drive(-pivotV, pivotV * WALL_PIVOT_INNER);
         pros::delay(10);
     }
-    double from = inches(), straight = tune("TUNE_BACK_STRAIGHT", WALL_BACK_STRAIGHT_IN);
+    double from = inches(), straight = WALL_BACK_STRAIGHT_IN;
     for (; waited < WALL_SWING_MAX_MS && std::fabs(inches() - from) < straight; waited += 10) {
         double steer = std::clamp((pivotDeg - turned()) * WALL_BACK_STEER_VOLTS_PER_DEG, -WALL_BACK_STEER_VOLTS, WALL_BACK_STEER_VOLTS);  // + : turn on
         drive(-backV, -backV + 2 * steer);
         pros::delay(10);
     }
-    for (; waited < WALL_SWING_MAX_MS && turned() < turnBy - tune("TUNE_END_EARLY", WALL_BACK_OUT_ROLLS_ON_DEG); waited += 10) {
-        drive(-backV, -backV * tune("TUNE_BACK_IN", WALL_BACK_OUT_INNER));
+    for (; waited < WALL_SWING_MAX_MS && turned() < turnBy - WALL_BACK_OUT_ROLLS_ON_DEG; waited += 10) {
+        drive(-backV, -backV * WALL_BACK_OUT_INNER);
         pros::delay(10);
     }
     driveChassis(0, 0);
@@ -700,18 +699,19 @@ void grabWallStack(Pt stack, double nextLift, std::vector<Waypoint> through, dou
 
     Pt aim = run.aim;                                                         // what the claw's centre line runs through
     Pt grabAt = pointAhead(aim, grabHeading, -stackAhead);                    // the robot's centre with the stack in the rollers
-    Pt straightFrom = pointAhead(grabAt, grabHeading, -tune("TUNE_WALL_STRAIGHT", WALL_STRAIGHT_IN));     // start of the straight run at the stack
+    Pt straightFrom = pointAhead(grabAt, grabHeading, -WALL_STRAIGHT_IN);     // start of the straight run at the stack
 
     liftTo(LIFT_GRAB);
     clawGrab();
 
     say("Wall stack: from (%.2f, %.2f), straight in from (%.2f, %.2f) to (%.2f, %.2f)\n", robotOnRoute().x, robotOnRoute().y, straightFrom.x, straightFrom.y, grabAt.x, grabAt.y);
-    through.push_back({straightFrom.x, straightFrom.y, tune("TUNE_WALL_FRAC", WALL_STRAIGHT_FRACTION)});
+    through.push_back({straightFrom.x, straightFrom.y, WALL_STRAIGHT_FRACTION});
     through.push_back({grabAt.x, grabAt.y, WALL_ARRIVE_FRACTION});
     clawPullIn(WALL_PULL_MS);  // the side cups stall the rollers; keep pulling instead of dropping to a light hold
-    followPathThrough(through, FORWARDS, STOP_AT_END, tune("TUNE_WALL_RUN", WALL_RUN_SPEED));
+    followPathThrough(through, FORWARDS, STOP_AT_END, WALL_RUN_SPEED);
     driveChassis(0, 0);
     logStep("to the wall stack");
+    clawPullIn(WALL_PULL_MS);  // again: the first one has run out on a long drive in, and the light hold doesn't seat the stack
 
     // The lift waits for the rollers to have the stack right in (their motor stalls on it): lifted while it is
     // still coming, the stack ends up hanging low in the claw (1.9 in low in the 3D simulator, and the cup then
