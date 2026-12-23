@@ -28,11 +28,15 @@
 
 namespace auton {
 
-// A route's last piece is only started with this much of the period left (timeForAnotherPiece()): fetching and
-// placing one takes 3.2 to 3.5 s (3D sim, both kinds). TODO: practice, with a stopwatch
-constexpr double LAST_PIECE_S = 3.5;
+// A route's last piece is only started with this much of the period left (timeForAnotherPiece()). Red Left 5's
+// wall stack is let go 3.4 to 3.6 s after the piece before it is (3D sim, 24 runs), which is 14.8 to 15.1 s into
+// the period: it is started whenever it has a chance, and a run that is 0.1 s slow ends with it in the claw over
+// the goal (nothing lost: the four before it are down). TODO: practice, with a stopwatch
+constexpr double LAST_PIECE_S = 3.3;
 constexpr double AWP_MIDFIELD_PIECE_S = 4.5;          // Solo AWP: the Midfield piece to the bottom black goal (3D sim: 4.2 to 4.7 s)
-constexpr double AWP_LAST_STACK_AND_TOGGLE_S = 5.0;   // Solo AWP: the last wall stack, the bottom toggle and its placement (an estimate: no run has got that far)
+constexpr double AWP_TOGGLE_S = 1.6;                  // Solo AWP: from the bottom black goal onto the bottom toggle, flipped (3D sim: 1.3 s)
+constexpr double AWP_LAST_STACK_S = 3.3;              // Solo AWP: from the bottom toggle, the last wall stack placed and the claw clear of it (3D sim: 3.1 to 3.2 s)
+constexpr double AWP_OFF_THE_WALL_IN = 5;             // Solo AWP ending at the bottom toggle: this far forward off the wall
 
 void none() {}
 
@@ -237,21 +241,26 @@ void redSoloAwp() {
     // 4. Yellow Cup+Pin by the Midfield, picked up rolling, onto the bottom black goal from the west.
     //    The piece stands at (-23.55, -23.55); aimed 0.7 in north-east of it, the simulator's robot meets it dead centre.
     grabLoosePiece({-23.0, -23.1, "yellow Cup+Pin by the Midfield"}, LIFT_NEUTRAL_GOAL);
-    scoreOnGoal(BLACK_GOAL_BOTTOM, LIFT_NEUTRAL_GOAL, {{-6, -44}, {10, -50.7}});
-    backAway(4, {{9.1, -50.9}});   // ends where the run-in to the wall stack starts
-    if (!timeForAnotherPiece(AWP_LAST_STACK_AND_TOGGLE_S, "the last wall stack and the bottom toggle")) {
-        stopAndHold();
+    scoreOnGoal(BLACK_GOAL_BOTTOM, LIFT_NEUTRAL_GOAL, {{-1, -42.8}});
+    if (!timeForAnotherPiece(AWP_TOGGLE_S, "the bottom toggle")) {
+        backAway(2);  // the open claw clear of the piece it left
         return;
     }
 
-    // 5. Wall stack by the bottom black goal. It backs out tail first along the wall, toward the toggle...
-    grabWallStack(STACK_BY_BLACK_GOAL_BOTTOM, LIFT_NEUTRAL_GOAL + LIFT_PER_CUP_PIN, {}, BACK_OUT_ALONG_WALL);
+    // 5. Straight from the goal back onto the bottom toggle, on one reverse arc, and flip it. That is the
+    //    ordinary event's win point: 6 halves on 3 goals. The robot leaves as soon as the toggle is over.
+    backOffRolling(2.5);
+    backOntoToggleAndFlip(BOTTOM_TOGGLE_RIGHT_HALF, 0, LEAVE_EARLY);
+    if (!timeForAnotherPiece(AWP_LAST_STACK_S, "the last wall stack")) {
+        followPathThrough({{BOTTOM_TOGGLE_RIGHT_HALF.x, BOTTOM_TOGGLE_RIGHT_HALF.y + AWP_OFF_THE_WALL_IN}}, FORWARDS, STOP_AT_END, 30);  // a toggle a robot touches doesn't count, and no robot may end on the wall
+        logStep("off the wall");
+        return;
+    }
 
-    // 6. ...and carries on back onto the bottom toggle, still holding the stack, and flips it.
-    backOntoToggleAndFlip(BOTTOM_TOGGLE_RIGHT_HALF, 0);
-
-    // 7. Off the wall and onto the bottom black goal: the preload's bend again.
-    scoreOnGoal(BLACK_GOAL_BOTTOM, LIFT_NEUTRAL_GOAL + LIFT_PER_CUP_PIN, {{9, -55.8}});
+    // 6. Off the wall and round to the wall stack by the bottom black goal, onto the same goal: the 7th half.
+    grabWallStack(STACK_BY_BLACK_GOAL_BOTTOM, LIFT_NEUTRAL_GOAL + LIFT_PER_CUP_PIN, {{9.5, -56, 0.5}});
+    turnToFace(BLACK_GOAL_BOTTOM);
+    scoreOnGoal(BLACK_GOAL_BOTTOM, LIFT_NEUTRAL_GOAL + LIFT_PER_CUP_PIN);
     backAway(2);  // the open claw clear of the piece it left
 }
 

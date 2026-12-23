@@ -1632,6 +1632,9 @@ void advanceTo(double target_ms) {
                    pawlSeat() * 180 / PI, qpos(j_flaps) * 180 / PI, armOpen(0) * 180 / PI, armOpen(1) * 180 / PI,
                    qpos(j_roller_l) * 180 / PI, qpos(j_roller_r) * 180 / PI, claw_port >= 0 ? motors()[claw_port].current_ma : 0.0,
                    claw_port >= 0 ? motors()[claw_port].rpm : 0.0);
+      for (const Toggle& t : toggles)  // a toggle off its seat, or turned
+        if (t.turn_jnt >= 0 && t.lift_jnt >= 0 && (std::fabs(qpos(t.turn_jnt)) > 0.01 || std::fabs(qpos(t.lift_jnt)) > 0.02))
+          std::fprintf(stderr, "        toggle %s: turned %.1f deg, lifted %.2f in, %s up\n", t.wall.c_str(), qpos(t.turn_jnt) * 180 / PI, qpos(t.lift_jnt), toggleColourUp(t).c_str());
       if (claw.held >= 0) {
         double r[3];
         toRobot(d->xpos + 3 * pieces[claw.held].body, r);
