@@ -131,6 +131,8 @@ Set before the command, e.g. `SIM3D_SIDE_GRIP=0.3 sh sim3d/run-all.sh`:
 | `SIM3D_TILE_FRICTION`, `SIM3D_PIECE_FRICTION`, `SIM3D_TOGGLE_FRICTION`, `SIM3D_WHEEL_FRICTION`, `SIM3D_FLAP_FRICTION` | 0.8, 0.4, 0.07, 2, 1 | Friction of pieces on the tiles, pieces on plastic and metal, a toggle on its mounts, the claw's flex wheels, the flaps |
 | `SIM3D_STALL_11W`, `SIM3D_STALL_55W`, `SIM3D_STALL_MA_55W`, `SIM3D_DRIVE_FRICTION_V` | 2.1, 0.5, 1800, 0.4 | Motors: torque in N·m (11 W: at 100 rpm), the 5.5 W's stalled current in mA, volts lost to the drive's friction |
 | `SIM3D_IMU_ERROR`, `SIM3D_IMU_DRIFT` | 0.4, 0.4 | The IMU: percent of each turn it misses, degrees a minute it drifts |
+| `SIM3D_SKILLS=1` | off (on for an auton named Skills) | The skills field and 60 s for any auton ("Skills", above) |
+| `SIM3D_LOADER_WAIT_MS` | 1500 | Skills: how long after a match load is taken the next one is at the loader |
 | `SIM3D_FIELD=FILE.json` | off | Pieces added, moved or taken off, and solid blocks (`tools/field.py`) |
 | `SIM3D_PRELOAD=none` | a pin | Start with nothing in the claw |
 | `SIM3D_TRACE=100` | off | Print the robot's state every 100 ms, with what it touches |
@@ -341,7 +343,155 @@ Position error over those Red Left 4 runs: mean 0.67 in, 90th percentile 1.34 in
 the wall-stack piece let go 0.47 in off the preload pin (it does not slide over it), the cup beside a wall stack taken
 instead of the stack, and one jam after the first wall stack.
 
-## Routes that finish, the grip, and the EKF (newest notes)
+## Skills, every route on the final code, and the filter (latest notes)
+
+These come after everything below. Where they disagree with an older section, these are right.
+
+### Every route, on the final code
+
+Default settings, seeds 1 to N, whole runs. "All 4" means all four pieces on their goals at the end.
+
+| Route | Runs | All 4 placed | Done at, mean / latest | Position error: mean / 90th / 99th percentile | Samples within 1 in | Worst in any run |
+|---|---|---|---|---|---|---|
+| Red Left 4 | 24 | 24 | 12.5 / 12.8 s | 0.40 / 0.74 / 1.13 in | 97.7% | 1.7 in |
+| Red Left 5 | 24 | 24 | 12.2 / 12.5 s | 0.41 / 0.77 / 1.14 in | 97.2% | 1.6 in |
+| Red Right 4 | 12 | 12 | 12.6 / 12.8 s | 0.37 / 0.69 / 1.04 in | 98.4% | 1.4 in |
+| Blue Left 4 | 12 | 12 | 12.6 / 12.8 s | 0.42 / 0.77 / 1.18 in | 96.6% | 1.5 in |
+| Blue Right 4 | 12 | 12 | 12.5 / 12.9 s | 0.36 / 0.69 / 1.01 in | 98.8% | 1.3 in |
+| Red Right 5 | 12 | 12 | 12.2 / 12.4 s | 0.40 / 0.72 / 1.22 in | 96.5% | 1.7 in |
+| Blue Left 5 | 12 | 12 | 12.2 / 12.5 s | 0.41 / 0.78 / 1.22 in | 96.5% | 1.7 in |
+| Blue Right 5 | 12 | 12 | 12.2 / 12.5 s | 0.40 / 0.74 / 1.21 in | 97.1% | 1.5 in |
+| Red Solo AWP | 12 | 12 | 14.1 / 14.5 s | 0.55 / 1.11 / 1.86 in | 86.4% | 2.2 in |
+
+- **Red Left 4 is the route to run.** It has 2.2 s to spare.
+- **The "5" routes place four pieces, not five.** The fifth only starts with enough clock left, and it never
+  did: five pieces take about 16 s at this robot's speeds. They stop cleanly, clear of the goal.
+- **Red Solo AWP does not earn the AWP.** It places 4 of its 5 pieces in every run and stops at 14.1 s on average: the last wall stack and the bottom toggle need 5 s more. The whole plan needs about 19 s.
+- "Position error" is the distance between where the filter says the robot is and where it is, sampled
+  every 10 ms over the whole run.
+
+What changed since the section below:
+
+- **The wall stack hung 3.3 in low in about 1 run in 6** and then knocked the stack on the goal. The rollers
+  had dropped to their light hold by the time the claw arrived (the pull-in is timed), and the lift started on
+  a 40 ms stall. Now the pull-in is started again on arrival and the lift waits for 80 ms of stall.
+- **The corner Cup+Pin (the "5" routes and Skills)** is aimed 1.8 in east and 1.45 in south of the piece
+  (`cornerAim`). The follower cuts wide by about 3 in on the bend before it, so the claw arrived 2 in beside
+  the piece. The old filter's error had been hiding that.
+- **The filter** (`src/sub/mcl.cpp`):
+  - Each distance sensor is read every 10 ms and used with its true age (it was read in a batch, up to 50 ms
+    old, and applied as if new).
+  - A reading that could be a wall or a listed thing (a goal, a wall stack, a Cup+Pin) is only used when it
+    fits one of them within 1 in (`THING_FIT_IN`).
+  - The position is led by 12 ms (`POSITION_LAG_S`): the motors' encoders are that old when they are read.
+  - Sideways slide in bends is modelled (`TYRE_GRIP_SIDE` = 60).
+  - Cups knocked over by a wall-stack grab stay on the map as "something is here, don't measure from it".
+    They used to be dropped from the map, and a reading off one, taken for the wall, moved the position 2 in.
+
+**Inside 1 in?** Nearly, not always. Over the eight "4" and "5" routes the mean error is 0.36 to 0.42 in, 96.5
+to 98.8% of all samples are within 1 in, and the worst moment of any run is 1.3 to 1.7 in. On Red Left 4 the
+moments over 1 in come 3 to 5.5 s into the run (the first wall stack and placing it) and at 10.5 to 11 s (the
+last piece). Solo AWP is worse (86% within 1 in, 2.2 in at worst). The filter corrects all the time: every
+10 ms it takes whichever sensors have a reading that fits a wall or a listed thing; it does not wait for a stop.
+No piece was missed or misplaced in those 120 runs.
+
+### Skills
+
+`sh sim3d/run-sim3d.sh "Skills"` or pick Skills in the app. An auton whose name starts with "Skills" (or any
+auton with `SIM3D_SKILLS=1`) gets the skills field and 60 s:
+
+- Every goal empty (the pieces that stand on goals in a match are parked outside the field).
+- The preload is a red/yellow pin, yellow half up.
+- **Match loads:** 7 pins (3 red/yellow, 4 blue/yellow) and 7 cups wait outside the field. One load stands at
+  red's corner loader at the start. When the robot has taken it and is more than 16 in away, the next one is
+  put there 1.5 s later (`SIM3D_LOADER_WAIT_MS`). The order is fixed: Cup+pin, bare pin, then Cup+pins.
+- **The score** is printed at the end, two ways, because the two readings of <SC3> differ a lot:
+  - *every pin half on a goal counted*: 66799T's published 118 only adds up this way;
+  - *only the halves that show counted* (a half inside a goal or under a cup does not count): this
+    simulator's earlier reading.
+  Red halves 5, yellow halves 10 where that quadrant's toggle shows red, 8 for ending in the Midfield.
+  **Check which reading the referees use before relying on either number.**
+
+**The route** (`skills()` in `src/auton/routes.cpp`):
+
+1. Left toggle, preload on the left red goal.
+2. Wall stack by the red goal, onto the left red goal.
+3. Yellow Cup+Pin by the corner, onto the left red goal.
+4. Yellow Cup+Pin by the Midfield, onto the left red goal.
+5. Match load 1 (Cup + pin), onto the left red goal: five high.
+6. Match load 2 (a bare pin), into the bottom red goal.
+7. Match loads 3 to 6 (Cup + pin), onto the bottom red goal: five high.
+8. Bottom toggle, then into the Midfield.
+
+Each match load only starts if the clock leaves time for it and for step 8.
+
+**Results, 24 runs (seeds 1 to 24):**
+
+| | |
+|---|---|
+| Pins on goals | 10 in 24 of 24 runs (5 on the left red goal, 5 on the bottom red goal) |
+| Both toggles red | 24 of 24 |
+| Robot in the Midfield at the end | 24 of 24 |
+| Finished | 46.3 to 46.8 s into the 60 s |
+| Score, every pin half counted | 158 (left goal 90, bottom goal 60, Midfield 8). 66799T's run: 118 |
+| Score, only the halves that show | 73 |
+| Position error | mean 0.36 in, 90th percentile 0.69, 99th 1.13; 98.0% of samples within 1 in; worst moment of any run 2.3 in |
+
+The seventh match load is never fetched. There are about 13 s left when the run ends, which is margin for a
+real robot that is slower than this model.
+
+The robot's corner passes about 1.5 in from the bottom wall in the turn after each pick-up. An earlier version
+came to the line-up 2 in nearer the wall, struck it in that turn and was shoved 2.5 in sideways (that was the
+3.9 in position error): `LINE_UP_OVERRUN_IN` and the first visit's way in (`routes.cpp`) are what fixed it.
+
+**How it differs from 66799T's run** (their step list is below):
+
+| | 66799T | This route | Why |
+|---|---|---|---|
+| Left red goal | 6 high | 5 high | The lift tops out about 30 in up. A sixth piece is let go 34 in up |
+| Pins on goals | 11 | 10 | The seventh match load has no goal left within the lift's reach |
+| Order of the field pieces | Midfield, corner, load, wall stack, load | wall stack, corner, Midfield, load | It is Red Left 5's start, which the match routes have proven, and the wall stack goes on while the goal is low |
+| Bottom toggle | left neutral | flipped to red | With it neutral the yellow halves on the bottom goal score nothing |
+| Time | 60 s, about 5.3 s a match load | done at about 46.5 s, about 4.5 s a match load | 13 s to spare, kept as margin for a slower real robot |
+
+**Estimates in it. Check each on the field before trusting the route:**
+
+| Estimate | Value | Where | Check |
+|---|---|---|---|
+| Where a match load stands when it is handed over | (-64.7, -58.76) | `LOADER_PIECE` in `auton.hpp`, `LOADER_SPOT_*` in `engine3d.cpp` | put one in the loader and measure from the two walls |
+| Time for the team member to bring the next load | 1.5 s | `LOADER_WAIT_MS` | a stopwatch (66799T's loads were always there when the robot came back) |
+| The Midfield | the square inside the four red/blue Cup+Pins, 23.55 in each way | `MIDFIELD_HALF` | the manual's field drawing |
+| Time for one match load, and for the finish | 6.0 s, 6.5 s | `SKILLS_LOAD_S`, `SKILLS_FINISH_S` | a stopwatch at practice |
+| The loader pick-up | 24 in/s in, 7 in straight back out, lift after 2.5 in | `LOADER_*` in `moves.cpp` | watch one |
+| How far the robot runs past the end of the path to the line-up | 2.1 in | `LINE_UP_OVERRUN_IN` in `routes.cpp` | stop it at the line-up and measure from its centre to the bottom wall: 11.4 in |
+
+The loader itself is only its frame in the field model: the simulator stands the piece on the tiles at the
+hand-over spot. A real loader holds it differently, so the pick-up is the least proven part.
+
+### 66799T's run, step by step
+
+From their video "VEX Override 66799T 10/25 official 256 skills" (the "AUTO 118" part). Read from frames
+of a partial copy of the video: run time 0 to 55 s was readable, **the last 5 s were not** (three thumbnails
+only), so the end is partly inferred. Positions are good to 3 to 5 in.
+
+| Run time | What it does | Goal afterwards |
+|---|---|---|
+| 0.0 to 0.7 s | Against the left wall, flips the left toggle to red | |
+| 0.7 to 2.5 | One arc onto the left red goal from the north, places the preload | left: 1 |
+| 2.5 to 6.5 | Yellow Cup+Pin by the Midfield, onto the left red goal from the east | left: 2 |
+| 6.5 to 10.8 | Yellow Cup+Pin by the corner, onto the left red goal from the south | left: 3 |
+| 10.8 to 15.8 | Red corner loader (waits 1.7 s), match load 1 (Cup + pin), onto the left red goal | left: 4 |
+| 15.8 to 21.7 | Round the south of the goal to the wall stack, nose to the wall, backs out south-east, places | left: 5 |
+| 21.7 to 27.6 | Loader, match load 2 (Cup + pin), places at full height | left: 6, about 40 in tall |
+| 27.6 to 32.7 | Loader, match load 3 (a bare pin, red half down), into the bottom red goal | bottom: 1 |
+| 32.7 to 54.1 | Four more loader runs (Cup + pin each), about 5.3 s each, onto the bottom red goal | bottom: 5, about 34 in tall |
+| 54.1 to 60 | Backs away west, then (not readable) ends in the Midfield, south-west of the centre goal | |
+
+Their score: left quadrant, toggle red: preload 15, three yellow pins 60, two match loads 20 to 30; bottom
+quadrant, toggle neutral: red halves only, 5 to 15; Midfield 8. That is 118 whichever of the match loads were
+red/yellow.
+
+## Routes that finish, the grip, and the EKF (earlier notes)
 
 These come after everything below and replace what it says about the claw's grip, the lift heights and the MCL.
 

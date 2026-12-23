@@ -42,9 +42,9 @@ void none() {}
 //   2. wall stack by the red goal       -> red goal
 //   3. wall stack by the black goal     -> black goal
 //   4. yellow Cup+Pin by the Midfield   -> red goal
-// 3D simulator (2026-12-22, after its goal contacts were put right), 24 runs: all 4 on their goals in 21, 92 of
-// the 96 pins, done at 12.7 s on average and 13.2 s at the latest (57 in/s). Mirrored (Red Right, Blue Left, Blue
-// Right; 12 runs each): all 4 in 10, 11 and 11. This is the dependable route.
+// 3D simulator (2026-12-22, final code), 24 runs: all 4 on their goals in 24, done at 12.5 s on average and
+// 12.8 s at the latest; the filter's position within 1 in for 97.7% of the run, 1.7 in out at worst. Mirrored
+// (Red Right, Blue Left, Blue Right; 12 runs each): all 4 in 12, 12 and 12. This is the dependable route.
 // It has time to spare, so it spends some on accuracy: before each wall stack it
 // stops and turns to face down the run-in, and every leg is a straight line.
 // The frame passes no goal closer than 0.8 in.
@@ -96,11 +96,11 @@ void redLeft4() {
 //   3. yellow Cup+Pin by the corner     -> red goal
 //   4. yellow Cup+Pin by the Midfield   -> black goal
 //   5. wall stack by the black goal     -> black goal
-// 3D simulator (2026-12-22, after its goal contacts were put right), 24 runs: the first 4 on their goals in 22
-// (92 pins), done at 12.5 s on average. The FIFTH DOES NOT FIT: met gently enough not to hook the robot on a
-// goal, five pieces take 15.7 to 16.2 s, and the fifth was still in the claw when the period ended. So step 5
-// only starts with LAST_PIECE_S left on the clock (it never did in these 24 runs, and did in 2 of 36 mirrored
-// ones); otherwise the robot backs clear of the goal and stops. A faster real robot gets its fifth.
+// 3D simulator (2026-12-22, final code), 24 runs: the first 4 on their goals in 24, done at 12.2 s on average
+// and 12.5 s at the latest (mirrored, 12 runs each: 12, 12 and 12). The FIFTH DOES NOT FIT: met gently enough
+// not to hook the robot on a goal, five pieces take 15.7 to 16.2 s, and the fifth was still in the claw when the
+// period ended. So step 5 only starts with LAST_PIECE_S left on the clock (it never did in these 60 runs);
+// otherwise the robot backs clear of the goal and stops. A faster real robot gets its fifth.
 // It spends time on accuracy: before each wall stack
 // it stops and turns to face down the run-in. The frame passes no goal closer than 0.95 in.
 // It keeps out of the bottom quadrant, where the partner works, except by a few
@@ -201,11 +201,12 @@ void redLeft5() {
 // bottom toggle. The partner only has to end off the wall, and keep out of the
 // right half of the bottom quadrant from about 9 s on.
 //
-// DOES NOT EARN THE AWP in the 3D simulator (2026-12-22, 6 runs): 2 to 4 of the 5 pieces go on (21 pins in 6
-// runs), the fourth at 13.4 s at the earliest, and the last wall stack, the bottom toggle and its placement need
-// about 5 s more: the whole plan takes about 18 s at this robot's speeds. The route stops cleanly when the
-// clock says the next part cannot finish (timeForAnotherPiece()). Without the bottom toggle the yellow halves on
-// the bottom black goal do not count, so this is 4 to 6 halves, not 7. It needs a shorter plan or a partner.
+// DOES NOT EARN THE AWP in the 3D simulator (2026-12-22, final code, 12 runs): 4 of the 5 pieces go on in every
+// run, the fourth is down and the robot clear at 14.1 s on average (14.5 s at the latest), and the last wall
+// stack, the bottom toggle and its placement need 5 s more: the whole plan takes about 19 s at this robot's
+// speeds. The route stops cleanly when the clock says the next part cannot finish (timeForAnotherPiece()).
+// Without the bottom toggle the yellow halves on the bottom black goal do not count, so this is 4 to 6 halves,
+// not 7. It needs a shorter plan or a partner.
 // ============================================================================
 void redSoloAwp() {
     startAtToggle(START_LEFT_TOGGLE, 90, LIFT_ALLIANCE_GOAL);
@@ -310,13 +311,21 @@ constexpr double SKILLS_SECONDS = 60;
 constexpr double SKILLS_LOAD_S = 6.0;    // one match load, from leaving a goal to having placed it (3D sim: 4.1 to 5.3 s). TODO: practice, with a stopwatch
 constexpr double SKILLS_FINISH_S = 6.5;  // the bottom toggle and the drive into the Midfield (3D sim: 4.5 s). TODO: practice
 constexpr Pt LOADER_LINE_UP{LOADER_PIECE.x + 14, LOADER_PIECE.y, "the line-up in front of the loader"};  // square to the wall, 14 in out from the piece
+// The path to the line-up ends this far short of it: coming from the bottom goal the robot stops about 2.1 in
+// past the end of its path (3D sim, every run). Unallowed for, and coming straight down from the left goal, it
+// was 1.9 in nearer the bottom wall than planned, went in at the piece 14 deg off square, and its rear corner
+// struck the wall in the turn after the pick-up, which shoved it 2.5 in sideways. TODO: practice
+constexpr double LINE_UP_OVERRUN_IN = 2.1;
 
 // From where it has just backed off a goal: to the line-up point, a turn to face the loader, the match load,
 // straight back out. `nextLift`: the height it goes to next. `through`: points on the way to the line-up.
 static bool fetchMatchLoad(double nextLift, std::vector<Waypoint> through = {}) {
     stopAndHold();
     turnToFace(through.empty() ? LOADER_LINE_UP : Pt{through.front().x, through.front().y});
-    through.push_back({LOADER_LINE_UP.x, LOADER_LINE_UP.y, 0.5});
+    Pt from = through.empty() ? robotOnRoute() : Pt{through.back().x, through.back().y};
+    double leg = std::hypot(LOADER_LINE_UP.x - from.x, LOADER_LINE_UP.y - from.y);
+    double f = leg > LINE_UP_OVERRUN_IN ? 1 - LINE_UP_OVERRUN_IN / leg : 1;
+    through.push_back({from.x + (LOADER_LINE_UP.x - from.x) * f, from.y + (LOADER_LINE_UP.y - from.y) * f, 0.5});
     followPathThrough(through, FORWARDS, STOP_AT_END);
     stopAndHold();
     turnToAngle(onField(270), slowedLimit(900), true, cappedVolts(12));
@@ -360,8 +369,10 @@ void skills() {
     scoreOnGoal(RED_GOAL_LEFT, onPin + 2 * LIFT_PER_CUP_PIN);
     backAway(8);
 
-    // 5. Match load 1 onto the left red goal, from the south: five high, the top of the lift.
-    if (fetchMatchLoad(onPin + 3 * LIFT_PER_CUP_PIN)) {
+    // 5. Match load 1 onto the left red goal, from the south: five high, the top of the lift. It goes to the
+    //    loader by a point south-east of the line-up, to come in from the east as it does from the bottom goal:
+    //    an overrun then lies along the line to the loader, not toward the wall.
+    if (fetchMatchLoad(onPin + 3 * LIFT_PER_CUP_PIN, {{-38, -50, 0.6}})) {
         turnToFace(RED_GOAL_LEFT);
         scoreOnGoal(RED_GOAL_LEFT, onPin + 3 * LIFT_PER_CUP_PIN);
         backAway(8);
