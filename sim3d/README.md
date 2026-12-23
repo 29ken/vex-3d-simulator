@@ -114,7 +114,7 @@ Set before the command, e.g. `SIM3D_SIDE_GRIP=0.3 sh sim3d/run-all.sh`:
 | Option | Default | What it does |
 |---|---|---|
 | `SIM3D_AUTON_SPEED` | the code's | `0.5` drives the autons at half speed, here only: `AUTON_SPEED` in `include/config.hpp` stays as it is. 0.4 to 1. Slowed, a run lasts longer than 15 s unless `--time` says otherwise |
-| `SIM3D_LIFT_IN_PER_DEG` | 0.0131 | Inches the claw rises per lift motor degree (sets the string's drum) |
+| `SIM3D_LIFT_IN_PER_DEG` | 0.0209 | Inches the claw rises per lift motor degree (sets the string's drum) |
 | `SIM3D_GRIP` | 0.9 | Wheels' grip forward (the pull test in `TODO.md`) |
 | `SIM3D_SIDE_GRIP` | 0.2 | Omni wheels' drag sideways, as a fraction of the weight |
 | `SIM3D_SIDE_MODEL` | off | `wheels`: the omni wheels' sideways drag at each wheel, as before 2026-12-23 (slides wide in every curve); `2d`: the 2D simulator's small skid (see below) |
@@ -124,7 +124,7 @@ Set before the command, e.g. `SIM3D_SIDE_GRIP=0.3 sh sim3d/run-all.sh`:
 | `SIM3D_CLAW_OPEN_DEG` | 30.8 | How far each claw arm opens, from the CAD's pose (wheels' axles 6.2 in apart) |
 | `SIM3D_CLAW_SHUT_DEG` | 0 | Where each claw arm stops when shut (0: the CAD's pose, axles 2.34 in apart; 4.9: 3.0 in, as in Ken's video) |
 | `SIM3D_PAWL_DEG` | 30 | The ratchet's click, degrees of the axle |
-| `SIM3D_FLAP_SWEEP` | down | Which way the flaps turn in a flip: `down` (their tips behind the robot move down) or `up` |
+| `SIM3D_FLAP_SWEEP` | up | Which way the flaps turn in a flip: `up` (their tips behind the robot come up from below, as on the real robot) or `down` |
 | `SIM3D_FLAP_PARK_DEG` | 90 | Where the flaps are parked when the program starts, degrees from flat |
 | `SIM3D_FLAP_STIFF` | 0.05 | N·m/rad: how stiff each rubber flap is to bend |
 | `SIM3D_ROBOT_KG`, `SIM3D_PIN_G`, `SIM3D_CUP_G` | the model's | Weights: the robot in kg, a pin and a cup in grams |
@@ -209,7 +209,7 @@ measure the ones that matter most. The ones marked **matters** change what the r
 | Robot weight | 6.42 kg (14.1 lb) | CAD volumes, densities, VEX's weights | weigh it (`TODO.md`, section 2) |
 | Forward grip | 0.9 | 11111Y's video, 350 in/s² | pull test (`TODO.md`, section 2) |
 | **Sideways grip** | 0.2 | omni rollers' bearing and foam drag, reasoned | sideways pull (`TODO.md`, section 2) |
-| Lift inches per degree | 0.0131 | V4 CAD: 3 cascade stages; the string's drum radius (0.25 in) isn't in the CAD | claw height at two lift readings (`TODO.md`, section 3) |
+| Lift inches per degree | 0.0209 | 901E, 2026-12-23: the real lift reaches its top (30 in) in about 1.3 s; with 200 rpm motors that is a 0.4 in drum radius (it was 0.0131, a guess: 2.1 s). The drum isn't in the CAD | claw height at two lift readings (`TODO.md`, section 3) |
 | **Lift at 0 V** | sinks | PROS documentation | raise it and let go (`TODO.md`, section 3) |
 | **Claw drag** | 0.06 N·m per arm, and 0.01 per roller | Ken's video: the arms swing shut in about 0.1 s, and the empty wheels turn at the motor's full speed | with the claw motor held still, the force that turns an arm on its shaft, times its distance from the shaft |
 | Claw arms open | 6.2 in between the wheels' axles | Ken's video (6.0 to 6.4) | a ruler, the claw open |
@@ -220,7 +220,7 @@ measure the ones that matter most. The ones marked **matters** change what the r
 | Rubber (claw rollers, flaps) | friction 1.0 | rubber on plastic | - |
 | Toggle bar on its mounts | friction 0.07 | fitted to one video (above) | film a bar let go 30 degrees past its seat, nothing touching it |
 | **Flap stiffness** | 0.05 N·m/rad | rubber (about 5 MPa) of the flaps' size, with the zip-ties | hang a known weight on a flap's tip: stiffness = W × L² / d (that is 3EI/L of a strip; W the weight in newtons, L the flap's free length and d how far its tip drops, both in metres) |
-| **Flaps' sweep** | down | the CAD doesn't show which way the string winds | watch a flip |
+| **Flaps' sweep** | up | 901E, 2026-12-23: the real flaps turn this way and can't flip a toggle the other way (it was "down", a guess from the CAD) | watch a flip |
 | Flaps parked at | 90 degrees from flat | toggle.cpp's "parked clear" (54 to 126 degrees clears) | look at the robot when the program starts |
 | Ratchet click | 30 degrees | CAD: 12T and two pawls | - |
 | Preload's way up | the alliance's half up | a guess; the pin itself is red/yellow or blue/yellow (game manual <SG5>) | ask the drive team |
@@ -257,35 +257,56 @@ These come after everything below. Where they disagree with an older section, th
   position 1 in while the robot stood waiting for its lift; the piece went on 1.5 in off and fell (Skills, 1
   run in 12). Nearer things keep the allowance: taking it from every thing at the cone's rim as well put the
   position 3 to 6 in out after the bend to the corner Cup+Pin.
-- **Skills goes for 13 pins**: five on each red goal and three on the centre goal (see Skills below).
+- **The flaps turn the other way (901E, 2026-12-23).** Their tips behind the robot come up from below and roll
+  the toggle's field side up; the real ones can't flip a toggle the way this simulator had them turn (a guess,
+  the CAD doesn't show it). Rolled that way a red-side toggle goes yellow, blue, red (the manual's starting
+  orientation: yellow up, red facing out of the field, blue down), so **a flip to our colour is two rolls**
+  (`TOGGLE_FLIPS_RED`, `TOGGLE_FLIPS_BLUE` = 2 in `src/auton/moves.cpp`): one full turn of the two-flap arm,
+  0.63 s where one roll took 0.30. CHECK ON THE ROBOT: flip a yellow toggle once and look. If one sweep
+  already shows your colour, set both to 1.
+- **A flip that starts a click or two past parked is still one flip** (`FLAP_PARK_TOLERANCE` 35 in
+  `src/sub/toggle.cpp`, was 15). The ratchet's pawls click every 15 degrees of the flaps; a lift raised with
+  the flaps held against a wall left them 15 or 30 degrees on, the next flip went half a turn too far and the
+  toggle one face too many.
+- **The lift is 1.6 times faster (901E, 2026-12-23: its top in about 1.3 s).** The string's drum is 0.4 in in
+  radius, not 0.25 (`SIM3D_LIFT_IN_PER_DEG` 0.0209, was 0.0131): the lift now climbs 28.4 in in 1.32 s, where
+  it took 2.1. The lift heights in `include/config.hpp` are written in inches times `LIFT_DEG_PER_IN`, so they
+  are where they were. The match routes hardly change (they are limited by the drive); Skills, with its tall
+  stacks, ends 2.3 s sooner.
+- **Skills goes for 13 pins**: five on each red goal and three on the centre goal (see Skills below). After the
+  preload and the wall stack it takes the yellow Cup+Pin by the Midfield, the nearest, then the one by the
+  corner (it used to go round the goal to the corner one first).
 - **Solo AWP earns the ordinary event's win point.** See the table.
 
 ### Every route, 12 runs each (seeds 1 to 12), default settings
 
-Whole runs, scored after the rest that follows the buzzer. Times are into the 15 s period.
+Whole runs, scored after the rest that follows the buzzer. Times are into the 15 s period. Flaps turning up,
+two rolls a flip, the faster lift.
 
-| Route | Runs | All its pieces on goals | Toggles | Win point, ordinary event (this robot alone) | Last piece let go | Worst position error in any run |
+| Route | Runs | All its pieces on goals | Toggles our colour | Win point, ordinary event (this robot alone) | Last piece let go | Worst position error in any run |
 |---|---|---|---|---|---|---|
-| Red Left 4 | 12 | 4 of 4 in 12 | 1 of 1 in 12 | no (5 halves) | 11.7 to 11.9 s | 1.3 in |
-| Red Right 4 | 12 | 4 of 4 in 12 | 12 | no | | 1.4 in |
-| Blue Left 4 | 12 | 4 of 4 in 12 | 12 | no | | 1.4 in |
-| Blue Right 4 | 12 | 4 of 4 in 12 | 12 | no | | 1.5 in |
-| Red Left 5 | 12 | 5 of 5 in 12 | 12 | earned in 12 (6 halves, 2 goals) | 14.8 to 15.0 s | 1.4 in |
-| Red Right 5 | 12 | 5 of 5 in 12 | 12 | earned in 12 | 14.7 to 14.9 s | 1.5 in |
-| Blue Left 5 | 12 | 5 of 5 in 12 | 12 | earned in 12 | 14.8 to 14.9 s | 1.5 in |
-| Blue Right 5 | 12 | 5 of 5 in 12 | 12 | earned in 12 | 14.8 to 14.9 s | 1.6 in |
-| Red Solo AWP | 12 | 4 of 4 in 12 | 2 of 2 in 12 | earned in 12 (6 halves, 3 goals) | 11.1 to 11.3 s; stopped by 12.8 s | 1.3 in |
-| Red Right AWP | 12 | 4 of 4 in 12 | 2 of 2 in 12 | earned in 12 | stopped by 12.9 s | 1.6 in |
-| Blue Solo AWP | 12 | 4 of 4 in 12 | 2 of 2 in 12 | earned in 12 | stopped by 13.4 s | 1.3 in |
-| Blue Right AWP | 12 | 4 of 4 in 12 | 2 of 2 in 12 | earned in 12 | stopped by 13.7 s | 1.7 in |
-| Skills | 12 | 13 of 13 in 12 | 2 of 2 red in 12 | score 128 in 12 | done 58.3 to 58.6 s into the 60 | 2.3 in |
+| Red Left 4 | 12 | 4 of 4 in 12 | 12 | no (5 halves) | 11.9 to 12.3 s | 1.3 in |
+| Red Right 4 | 12 | 4 of 4 in 12 | 12 | no | 11.8 to 12.1 s | 1.2 in |
+| Blue Left 4 | 12 | 4 of 4 in 12 | 12 | no | 11.9 to 12.1 s | 1.3 in |
+| Blue Right 4 | 12 | 4 of 4 in 12 | 12 | no | 11.8 to 12.1 s | 1.3 in |
+| Red Left 5 | 12 | 5 of 5 in 12 | 12 | earned in 12 (6 halves, 2 goals) | 14.7 to 14.9 s | 1.6 in |
+| Red Right 5 | 12 | 5 of 5 in 12 | 12 | earned in 12 | 14.5 to 14.8 s | 1.5 in |
+| Blue Left 5 | 12 | 5 of 5 in 12 | 12 | earned in 12 | 14.6 to 14.8 s | 1.7 in |
+| Blue Right 5 | 12 | 5 of 5 in 12 | 12 | earned in 12 | 14.6 to 14.9 s | 1.6 in |
+| Red Solo AWP | 12 | 4 of 4 in 12 | both in 12 | earned in 12 (6 halves, 3 goals) | stopped by 13.5 s | 1.5 in |
+| Red Right AWP | 12 | 4 of 4 in 12 | both in 12 | earned in 12 | stopped by 13.5 s | 1.4 in |
+| Blue Solo AWP | 12 | 4 of 4 in 12 | both in 12 | earned in 12 | stopped by 13.7 s | 1.5 in |
+| Blue Right AWP | 12 | 4 of 4 in 12 | both in 12 | earned in 12 | stopped by 13.5 s | 1.5 in |
+| Skills | 24 | 13 of 13 in 24 | both red in 24 | score 128 in 24 | done 54.8 to 55.2 s into the 60 | 2.3 in (3.5 in one run) |
 
-- **The "5" routes' fifth piece goes on in the last 0.3 s.** It is let go 0.01 to 0.28 s before the buzzer in
-  these 48 runs and settles on the goal during the rest. A real robot a quarter of a second slower ends with it
-  in the claw and scores four. The "4" routes have 3 s to spare.
+- **The "5" routes' fifth piece goes on in the last half second.** It is let go 0.1 to 0.5 s before the buzzer
+  in these 48 runs and settles on the goal during the rest. A real robot a quarter of a second slower ends with
+  it in the claw and scores four. The "4" routes have 3 s to spare.
 - **Solo AWP's sixth step (the last wall stack) never starts**: after the second toggle it needs 3.3 s and about
-  2 are left. So the Signature event's count (7 halves) is not reached by this robot alone.
-- In no run did a route miss a piece it started for, knock a toggle back, or end against the wall.
+  1.5 are left. So the Signature event's count (7 halves) is not reached by this robot alone.
+- In no run did a route miss a piece it started for, leave a toggle on the wrong colour, or end against the wall.
+- **Skills has about 5 s left over** now. A fourth piece on the centre goal (one of the red/blue Cup+Pins on the
+  Midfield's edge, 5 points) would fit; the route does not take it.
 - These are on this simulator's default settings. The app applies the values saved in
   `sim3d/robots/v4/app.json` on top of them, and the routes behave differently with those.
 
@@ -495,14 +516,20 @@ auton with `SIM3D_SKILLS=1`) gets the skills field and 60 s:
 
 1. Left toggle, preload on the left red goal.
 2. Wall stack by the red goal, onto the left red goal.
-3. Yellow Cup+Pin by the corner, onto the left red goal.
-4. Yellow Cup+Pin by the Midfield, onto the left red goal.
+3. Yellow Cup+Pin by the Midfield (the nearest: east past the goal's north side and straight at it), onto the
+   left red goal from the east.
+4. Yellow Cup+Pin by the corner, in one straight line from 12 in east of the goal, onto the left red goal from
+   the south.
 5. Match load 1 (Cup + pin), onto the left red goal: five high.
 6. Match load 2 (a bare pin), into the bottom red goal.
 7. Match loads 3 to 6 (Cup + pin), onto the bottom red goal: five high.
 8. Match load 7 (a bare pin), kept in the claw.
-9. Bottom toggle. The pin comes down to the tiles for the flip: the flaps share a motor with the lift and are
-   only parked while the lift is down. Flipped with the pin carried 4 in up, they swept the toggle twice, to blue.
+9. Bottom toggle. From the loader the robot drives there tail first along the bottom wall (turned round at
+   the loader, its rear corner has 1.1 in to the wall). It backs on at the match start's place, 4.86 in from the
+   toggle's middle, presses for a quarter second so everything is still, rolls the toggle twice with a pause
+   between, and leaves as soon as it is over: nearer the middle, or flipped as it arrived, the bar rolled on
+   to a third face. The pin comes down to the tiles for the flip: the flaps share a motor with the lift and are
+   only parked while the lift is down.
 10. That pin into the centre goal, from the south-south-west.
 11. Round the centre goal's west and north sides to the yellow Cup+Pin behind the Midfield, onto the centre
     goal; then the one by the far corner (the robot stops 16 in short of it and faces it again: sprinted
@@ -516,21 +543,20 @@ be let go 33.4 in up, and the lift's three stages travel 30 in (`sim3d/model/rob
 10 in each). If the real lift goes higher than the CAD's, measure the claw's height at the top and the route
 can take a sixth (`LIFT_PER_CUP_PIN` more).
 
-**Results, 12 runs (seeds 1 to 12), default settings:**
+**Results, 24 runs (seeds 1 to 24), default settings:**
 
 | | |
 |---|---|
-| Pins on goals | 13 in 12 of 12 runs (5 on the left red goal, 5 on the bottom red goal, 3 on the centre goal) |
-| Both toggles red | 12 of 12 |
-| Robot in the Midfield at the end | 12 of 12 |
-| Finished | 58.3 to 58.6 s into the 60 s |
-| Score (the manual's: only the halves that show) | 128 in 12 of 12: left goal 45, bottom goal 45, centre goal 30, Midfield 8 |
-| The route before this one, scored the same way | 73 (10 pins; its match loads went in any way up) |
-| Position error, worst moment of any run | 1.8 to 2.3 in, on the sprint toward the far-corner Cup+Pin (the robot then stops and it settles) |
+| Pins on goals | 13 in 24 of 24 runs (5 on the left red goal, 5 on the bottom red goal, 3 on the centre goal) |
+| Both toggles red | 24 of 24 |
+| Robot in the Midfield at the end | 24 of 24 |
+| Finished | 54.8 to 55.2 s into the 60 s |
+| Score (the manual's: only the halves that show) | 128 in 24 of 24: left goal 45, bottom goal 45, centre goal 30, Midfield 8 |
+| The 10-pin route before these, scored the same way | 73 (its match loads went in any way up) |
+| Position error, worst moment of any run | 1.6 to 2.3 in, on the sprint toward the far-corner Cup+Pin (the robot then stops and it settles); 3.5 in in one run, at the first loader visit |
 
-All seven match loads are used. About 1.5 s are left at the end, so a real robot that is 3% slower loses the
-last Cup+Pin (each step from 6 on is only started if the clock leaves time for it and for ending in the
-Midfield; the score is then 118).
+All seven match loads are used. Each step from 6 on is only started if the clock leaves time for it and for
+ending in the Midfield.
 
 The robot's corner passes about 1.5 in from the bottom wall in the turn after each pick-up. An earlier version
 came to the line-up 2 in nearer the wall, struck it in that turn and was shoved 2.5 in sideways (that was the
@@ -544,7 +570,7 @@ came to the line-up 2 in nearer the wall, struck it in that turn and was shoved 
 | Centre goal | nothing | 3 high: match load 7, then the two yellow Cup+Pins from behind the Midfield | 30 points, with the robot ending in the Midfield |
 | Pins on goals | 11 | 13 | |
 | Match loads | Cup + pin first, any way up | the order and way up in the table above | Only the halves that show score, so the yellow half goes down in the Cup's clear half, and the two bare pins go where a goal hides them |
-| Order of the field pieces | Midfield, corner, load, wall stack, load | wall stack, corner, Midfield, load | It is Red Left 5's start, which the match routes have proven, and the wall stack goes on while the goal is low |
+| Order of the field pieces | Midfield, corner, load, wall stack, load | wall stack, Midfield, corner, load | The wall stack goes on while the goal is low (Red Left 5's start); then the nearest piece first |
 | Bottom toggle | left neutral | flipped to red | With it neutral the yellow halves on the bottom goal score nothing |
 | Score by the manual's rule (halves that show) | not known: it depends on which way up their loads went in | 128 | |
 
@@ -821,8 +847,9 @@ these runs are the first test of the grabs. Both set-ups run the same robot code
    - The flaps' stiffness. The first toggle's flip from four starts in both set-ups (8 runs at each of 10 stiffnesses
      from 0.02 to 0.07 N·m/rad; the default is 0.05): 78 of 80 turned one face and seated, 2 stopped unseated at 171
      and 173 degrees, close to tipping over. At 0.1 the flaps are too stiff: 0 of 8, the bar turned 5 degrees.
-   - The sweep. With the flaps' tips behind the robot going up, the other alliance's colour comes up first
-     (`TOGGLE_FLIPS_RED` and `TOGGLE_FLIPS_BLUE` in `src/auton/moves.cpp`). A real flip at practice settles both.
+   - The sweep. Settled 2026-12-23 (see the newest notes): the flaps' tips behind the robot go up, the other
+     alliance's colour comes up first, and a flip is two rolls (`TOGGLE_FLIPS_RED` and `TOGGLE_FLIPS_BLUE` in
+     `src/auton/moves.cpp`).
 6. **The lift sinks** 0.5 to 2.0 in during a route at 0 V.
 
 Earlier (2026-12-21), with the claw by rule (a piece held where it was taken), the preload scored in all 12 with

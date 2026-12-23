@@ -74,9 +74,10 @@ double clampTo(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? 
 // ============================================================================
 // Lift: inches the claw rises per degree the lift motors turn. V4 CAD: the motors turn the winch shaft directly
 // and the lift has three moving stages in cascade, so the claw rises 3x what the string winds: 3 x drum radius x
-// pi / 180. The CAD doesn't show what the string winds on: 0.0131 is a 0.25 in radius (sim3d/model/robot.xml's
-// string tendon). SIM3D_LIFT_IN_PER_DEG changes it.
-double LIFT_IN_PER_DEG = 0.0131;
+// pi / 180. The CAD doesn't show what the string winds on: 0.0209 is a 0.4 in radius (sim3d/model/robot.xml's
+// string tendon), which takes the lift to its top, 30 in, in about 1.3 s as the real one does (901E, 2026-12-23;
+// it was 0.0131, a guess, and 2.1 s). SIM3D_LIFT_IN_PER_DEG changes it.
+double LIFT_IN_PER_DEG = 0.0209;
 const int LIFT_STAGES = 3;
 // Wheel grip on the tiles: forward, the pull test's pull / weight (TODO.md); sideways, an omni wheel's rollers.
 double GRIP = 0.9;
@@ -133,9 +134,11 @@ double STALL_MA_55W = 1800;             // the 5.5W's, ESTIMATE; SIM3D_STALL_MA_
 // The ratchet's pawls (CAD, Ratchet V2): an HS 12T on the axle and two pawls, a click every 30 deg
 double PAWL_DEG = 30;
 // The flaps' sweep: which way they turn when the ratchet motor runs in reverse (a flip). It depends on which way
-// the string winds on the winch, which the CAD doesn't show. "down": the flaps' tips behind the robot move down
-// (over the toggle's top first); "up": they come up from below. SIM3D_FLAP_SWEEP. ESTIMATE until seen on the robot.
-bool flaps_sweep_down = true;
+// the string winds on the winch, which the CAD doesn't show. "up": the flaps' tips behind the robot come up from
+// below and roll the toggle's field side up; "down": they move down (over the toggle's top first).
+// SIM3D_FLAP_SWEEP. Up is how the real robot's turn (901E, 2026-12-23: "it can't flip the toggle" the other way);
+// this was "down" until then, a guess.
+bool flaps_sweep_down = false;
 // Where the flaps are parked when the program starts (robot.xml's 0 is the CAD's pose, flat). toggle.cpp starts with
 // them "parked clear of everything", but flat, the back flap reaches 0.95 in past the robot's back and into a toggle
 // the robot is backed onto, so they can't start flat: clear means 54 to 126 deg from flat. ESTIMATE: upright, 90
@@ -2220,7 +2223,7 @@ void setup(const RobotSetup& robot_setup, const WorldSetup& world_setup, const B
   PAWL_DEG = setting("SIM3D_PAWL_DEG", PAWL_DEG);
   FLAP_PARK_DEG = setting("SIM3D_FLAP_PARK_DEG", FLAP_PARK_DEG);
   const char* sweep = std::getenv("SIM3D_FLAP_SWEEP");
-  flaps_sweep_down = !(sweep && std::strcmp(sweep, "up") == 0);
+  flaps_sweep_down = sweep && std::strcmp(sweep, "down") == 0;
   loadWorld();
   WHEEL_STIFF = setting("SIM3D_WHEEL_STIFF", WHEEL_STIFF);
   softenWheels();
