@@ -644,7 +644,7 @@
 
   <tendon>
     <!-- The string: lift1 - 0.4 x winch can't go below 0, so winding the winch (+) pulls the lift up and the
-         string goes slack if something holds the lift up. 0.52 in per radian (a 1.04 in drum: 901E's lift reaches its top in about 1.0 s); the engine
+         string goes slack if something holds the lift up. 0.52 in per radian (a 1.04 in drum: with a piece the claw climbs 25.7 in/s, 36 in in about 1.45 s); the engine
          rewrites it from SIM3D_LIFT_IN_PER_DEG (claw travel = 3 x lift1) -->
     <fixed name="string" limited="true" range="0 1000" solreflimit="0.004 1"><joint joint="lift1" coef="1"/><joint joint="winch" coef="-0.52"/></fixed>
     <!-- The pawls: the axle can't turn ahead of the carrier (the winch) past the tooth a pawl sits behind

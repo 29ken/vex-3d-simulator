@@ -54,7 +54,7 @@ STAGE_Y = (-0.063, 0.811, 1.685)
 ON_AXIS = 0.06                          # in: a part whose box centre is this close to a shaft's axis is on that shaft
 
 # ---- Mechanism numbers that aren't in the CAD ----
-DRUM_R = 0.52           # in of string per radian of winch (a 0.8 in drum): 901E's lift reaches its top, 30 in, in about 1.0 s (2026-12-23); the engine rewrites it
+DRUM_R = 0.52           # in of string per radian of winch (a 1.04 in drum): with a piece the claw climbs 25.7 in/s, 36 in in about 1.45 s; the engine rewrites it
 LIFT_TRAVEL = 12.0      # ESTIMATE: in each stage slides. Nothing in the CAD stops a stage; the carriage (5 in) on
                         # stage 2 (15 in) can rise 10 in before its top passes stage 2's top, and the equalities tie all
                         # three stages together. 12 (stage overlaps 3 and 3.25 in, claw travel 36 in) because the real
@@ -1017,7 +1017,7 @@ def write_xml(path, shapes, mass, spin, notes, totals, flaps):
     w("")
     w("  <tendon>")
     w(f"    <!-- The string: lift1 - {DRUM_R} x winch can't go below 0, so winding the winch (+) pulls the lift up and the")
-    w(f"         string goes slack if something holds the lift up. {DRUM_R} in per radian (a {2 * DRUM_R} in drum: 901E's lift reaches its top in about 1.0 s); the engine")
+    w(f"         string goes slack if something holds the lift up. {DRUM_R} in per radian (a {2 * DRUM_R} in drum: with a piece the claw climbs 25.7 in/s, 36 in in about 1.45 s); the engine")
     w("         rewrites it from SIM3D_LIFT_IN_PER_DEG (claw travel = 3 x lift1) -->")
     w(f'    <fixed name="string" limited="true" range="0 1000" solreflimit="{STOP}"><joint joint="lift1" coef="1"/><joint joint="winch" coef="{f(-DRUM_R)}"/></fixed>')
     w(f"    <!-- The pawls: the axle can't turn ahead of the carrier (the winch) past the tooth a pawl sits behind")

@@ -75,8 +75,9 @@ double clampTo(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? 
 // Lift: inches the claw rises per degree the lift motors turn. V4 CAD: the motors turn the winch shaft directly
 // and the lift has three moving stages in cascade, so the claw rises 3x what the string winds: 3 x drum radius x
 // pi / 180. The CAD doesn't show what the string winds on: 0.0272 is a 0.52 in radius (sim3d/model/robot.xml's
-// string tendon), which takes the lift to its top, 30 in, in about 1.0 s (901E, 2026-12-23: "about 1.3 s", then "even faster";
-// it was 0.0131, a guess, and 2.1 s). SIM3D_LIFT_IN_PER_DEG changes it.
+// string tendon): with a piece in the claw the lift climbs 25.7 in/s, its 36 in in about 1.45 s (901E, 2026-12-23:
+// the real one reaches its top in "about 1.3 s", and "should be even faster" than this simulator had it; it was
+// 0.0131, a guess, and 2.1 s). SIM3D_LIFT_IN_PER_DEG changes it.
 double LIFT_IN_PER_DEG = 0.0272;
 const int LIFT_STAGES = 3;
 // Wheel grip on the tiles: forward, the pull test's pull / weight (TODO.md); sideways, an omni wheel's rollers.

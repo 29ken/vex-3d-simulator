@@ -123,7 +123,6 @@ constexpr double TOGGLE_PRESS_VOLTS = 4;          // press onto the wall, held t
 constexpr double TOGGLE_FLAPS_FROM_IN = 3.0;     // a flip in a hurry (LEAVE_EARLY): the flaps start when the robot's centre is this close to where it will be on the wall, in (3D sim: 2.5 turns it in 18 runs of 18; from 4 or 5.5 in they come round before the robot is there, 3 and 6 misses in 6)
 constexpr double TOGGLE_OVER_DEG = 140;          // flaps this far round: the toggle is over, and a robot in a hurry may drive off (3D sim: it shows the new colour at about 130)
 constexpr int TOGGLE_SETTLE_MS = 150;            // LEAVE_WHEN_OVER: between the two flips, for the toggle to come to rest
-constexpr int TOGGLE_SETTLE_HURRIED_MS = 120;    // LEAVE_SOON: the same, shorter
 constexpr int TOGGLE_PRESS_LONG_MS = 250;        // LEAVE_WHEN_OVER: pressing before the flapper starts
 constexpr int TOGGLE_PRESS_MS = 40;               // pressing before the flapper starts
 constexpr double TOGGLE_SQUARE_WITHIN_DEG = 4;    // position reset from the wall only if this square to it
@@ -908,7 +907,7 @@ void backOntoToggleAndFlip(Pt robotCentreAtToggle, double heading, int leave) {
     }
     driveChassis(-TOGGLE_PRESS_VOLTS, -TOGGLE_PRESS_VOLTS);
     pros::delay(leave == LEAVE_WHEN_OVER ? TOGGLE_PRESS_LONG_MS : TOGGLE_PRESS_MS);
-    flipToggleToOurColour(leave != 0, leave == LEAVE_WHEN_OVER ? TOGGLE_SETTLE_MS : leave == LEAVE_SOON ? TOGGLE_SETTLE_HURRIED_MS : 0);
+    flipToggleToOurColour(leave != 0, leave == LEAVE_WHEN_OVER ? TOGGLE_SETTLE_MS : 0);
     driveChassis(0, 0);
 
     if (degreesApart(getInertialHeading(), onField(heading)) <= TOGGLE_SQUARE_WITHIN_DEG) {

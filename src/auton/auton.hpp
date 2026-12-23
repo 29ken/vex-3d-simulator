@@ -164,7 +164,6 @@ void backAway(double inchesStraight, std::vector<Waypoint> thenThrough = {});
 // Backs onto a second toggle, square to the wall, and flips it. Works from wherever the robot is.
 constexpr bool LEAVE_EARLY = true;
 constexpr int LEAVE_WHEN_OVER = 2;
-constexpr int LEAVE_SOON = 3;  // as LEAVE_WHEN_OVER (the flaps start once it is on the wall), with the short press and pause: for the last second of a match auton
 void backOntoToggleAndFlip(Pt robotCentreAtToggle, double heading, int leave = 0);  // LEAVE_EARLY: the flaps start as it arrives and it returns once the toggle is over; they park by themselves. LEAVE_WHEN_OVER: the same, but the flaps start once it is on the wall
 // Stops dead and holds still for a moment, before a turn in a tight spot.
 void slowTo(double inPerSec, int maxMs);  // brakes until the drive is under inPerSec, or maxMs
