@@ -332,7 +332,7 @@ struct Grip {
   std::vector<std::array<mjtNum, 4>> rider_quat;
 } grip;
 bool grip_model = true;
-double GRIP_DRAW_N = 12, GRIP_HOLD_N = 10;
+double GRIP_DRAW_N = 12, GRIP_HOLD_N = 30;  // ESTIMATES. The hold was 10 N: a wall stack's cup slipped up to 0.5 in forward as it was dragged out of its row, and the real claw "grips both the pin and cup very well" (the team)
 const double GRIP_RIM_IPS = 40;          // the rollers' rims at 12 V: 400 rpm x 2 in (200 rpm motor, 24T -> 12T)
 const double GRIP_BITE_AHEAD = 2.6;      // a piece's middle this far ahead of the rollers' axles can still touch both
 const double GRIP_BITE_SIDE = 1.6;       // ...and no further than this from the claw's middle
@@ -952,6 +952,25 @@ void stepGrip() {
     double want[3];
     fromCarriage(grip.rel, want);
     if (std::hypot(want[0] - at[0], want[1] - at[1]) > 3 || std::fabs(want[2] - at[2]) > 4) { gripLetGo("torn out"); return; }  // torn out
+    // Slipped forward of its seat (dragged out of a wall stack's row, say) with the rollers still turning in:
+    // they draw it back, as they drew it in, no faster than their rims run. What stands in it comes with it.
+    if (volts > 0) {
+      double wr[3];
+      toRobot(want, wr);
+      double back = std::min(wr[1] - seat_y, GRIP_RIM_IPS * clampTo(volts / 12.0, 0, 1) * m->opt.timestep);
+      if (back > 1e-4) {
+        const mjtNum* R = d->xmat + 9 * robot_body;
+        double move[3] = {-back * R[1], -back * R[4], -back * R[7]};  // along the robot's forward axis, backward
+        auto shift = [&](double rel[3]) {
+          double w[3];
+          fromCarriage(rel, w);
+          mjtNum moved[3] = {w[0] + move[0], w[1] + move[1], w[2] + move[2]};
+          toCarriage(moved, rel);
+        };
+        shift(grip.rel);
+        for (auto& rr : grip.rider_rel) shift(rr.data());
+      }
+    }
     gripHold(p.body, grip.rel, grip.quat);
     if (grip_trace && std::fmod(now_ms, 50.0) < 0.5) {
       std::string touching;
