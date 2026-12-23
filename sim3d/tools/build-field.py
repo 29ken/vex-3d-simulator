@@ -894,3 +894,6 @@ def main():
 
 if __name__ == '__main__':
     main()
+    # Round shapes where the robot meets a goal, in sim3d/model (smooth-goal-contact.py says why)
+    import subprocess, sys
+    subprocess.run([sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'smooth-goal-contact.py')], check=True)

@@ -299,6 +299,48 @@ panel shows their speed.
 The toggle's ratchet motor is the same kind of motor as the claw's, but keeps the weaker model. With the claw's, one sweep
 of the flaps turns the toggle two faces, to the other alliance's colour. Which is real isn't measured: watch a flip.
 
+## The goal contacts were wrong (2026-12-22, newest notes)
+
+Three faults in how the robot met a goal made runs differ for no real reason. All three are fixed in the model and
+the engine; the routes were then re-tuned, because they had been tuned to the faults.
+
+1. **The goal threw the robot up onto its base.** V4's aligner plate is 0.377 in off the tiles in the CAD and a
+   goal's base is 0.39 to 0.41 in tall with a rounded rim. On rigid tiles the plate's bottom edge met the rim's top
+   0.02 in down, so the push came out upward: all four wheels left the tiles (0.07 in) and the robot sometimes came
+   down with the plate on the base. Real tiles are foam and the wheels sink in. `SIM3D_TILE_SINK` (0.06 in, an
+   ESTIMATE: 3.5 lb a wheel on foam of 1 to 2 MPa gives 0.05 to 0.075) lowers the robot by that, and the plate meets
+   the rim's side. **Measure:** the gap under the aligner plate with the robot on a tile, against the base's height.
+2. **Hidden faces caught like gear teeth.** A collision shape must be convex, so the goal's base was 24 slices and
+   the aligner 8 blocks, each with flat faces inside the real part. Pressed 0.03 in together, a slice could push the
+   aligner out through such a face, along the rim instead of away from it: 36 kgf across the aligner with the motors
+   off, and a robot that could not back off the goal. Now V4 meets one smooth shape for the base (it is a rounded
+   square, which is convex) and the aligner's edge is a row of round beads (`tools/smooth-goal-contact.py`, run by
+   `build-field.py` and `build-robot.py`; the slices and blocks stay for the pieces).
+3. **`SIM3D_TRACE` now prints each contact's whole push** (x, y, z), which is how 1 and 2 were found.
+
+What the routes had to change once the goal behaved like a goal:
+
+- **Arriving.** RW's follower met the goal at 25 to 35 in/s. That pitches the robot 5 degrees nose down, the claw's
+  backstop swings over the goal's rim, the lift sets it down inside, and the robot is hooked. `scoreOnGoal()` now
+  takes over 3 in out, brakes to 14 in/s and holds that until the goal stops it. Pieces are let go 0.2 to 0.3 in off
+  the goal's centre on average and 0.62 at worst (48 runs); before it was up to 1.8 in.
+- **Backing out of a wall stack.** The 5 in arc swung the front corner on the goal's side over the goal's base (it
+  used to slide over; sunk into the foam it catches). The arc is 7 in.
+- **Five pieces do not fit.** Met that gently, Red Left 5 takes 15.7 to 16.2 s. Its fifth piece is only started with
+  3.5 s on the clock (`timeForAnotherPiece()`); otherwise it backs clear and stops with four.
+
+| route (57 in/s) | runs | all its pieces on goals | pins on goals | route done |
+|---|---|---|---|---|
+| Red Left 4 | 24 | 21 (all 4) | 92 of 96 | 12.7 s mean, 13.2 s latest, 24 of 24 |
+| Red Right 4, Blue Left 4, Blue Right 4 | 12 each | 10, 11, 11 (all 4) | 44, 47, 45 of 48 | 12.7 to 12.9 s mean |
+| Red Left 5 | 24 | 22 (the first 4; the fifth left out by the clock in all 24) | 92 | 12.5 s mean, 13.0 s latest |
+| Red Right 5, Blue Left 5, Blue Right 5 | 12 each | 12, 10, 11 (4 or more; a fifth in 2 runs) | 49, 44, 46 | 12.3 to 12.4 s mean |
+| Red Solo AWP | 6 | 0 (2 to 4 of 5) | 21 of 30 | stops on the clock (5 runs of 6); the plan needs about 18 s |
+
+Position error over those Red Left 4 runs: mean 0.67 in, 90th percentile 1.34 in. What still fails (3 runs in 24):
+the wall-stack piece let go 0.47 in off the preload pin (it does not slide over it), the cup beside a wall stack taken
+instead of the stack, and one jam after the first wall stack.
+
 ## Routes that finish, the grip, and the EKF (newest notes)
 
 These come after everything below and replace what it says about the claw's grip, the lift heights and the MCL.

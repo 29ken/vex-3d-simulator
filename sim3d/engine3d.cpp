@@ -91,6 +91,12 @@ double GRIP = 0.9;
 // SIM3D_SIDE_MODEL=2d: a push in proportion to the sideways speed, the 2D simulator's skid (lateral_skid 0.012
 // in sim/drive-model.h), to compare the two simulators.
 double SIDE_GRIP = 0.2;
+// How far the wheels sink into the foam tiles under the robot's weight (in). ESTIMATE: 0.06, from a 3.5 lb load a
+// wheel on EVA foam of 1 to 2 MPa (0.05 to 0.075 in); not measured. It matters at the goals: V4's aligner plate is
+// 0.377 in off the tiles in the CAD and a goal's base 0.39 to 0.41 in tall with a rounded rim, so on rigid tiles the
+// plate's bottom edge met the rim's top 0.02 in down, and the base threw the robot up onto itself (all four wheels
+// off the tiles, 0.07 in up) instead of stopping it. Sunk in, the plate meets the rim's side. SIM3D_TILE_SINK
+double TILE_SINK = 0.06;
 bool side_model_2d = false, side_model_wheels = false;
 // The omni wheels this step (the side model's): their geoms and the weight on them
 std::vector<int> omni_geoms;
@@ -534,7 +540,7 @@ void stepDrive(double dt) {
       omni_load += wheel_load[g];
       double f[3] = {F[j] * fwd[0] + Fs * right[0], F[j] * fwd[1] + Fs * right[1], 0};
       const mjtNum* p = d->geom_xpos + 3 * wheel_geom[g];
-      double r[3] = {p[0] - com[0], p[1] - com[1], p[2] - WHEEL_RADIUS - com[2]};
+      double r[3] = {p[0] - com[0], p[1] - com[1], p[2] - (WHEEL_RADIUS - TILE_SINK) - com[2]};
       xfrc[0] += f[0];
       xfrc[1] += f[1];
       xfrc[3] += r[1] * f[2] - r[2] * f[1];
@@ -1534,8 +1540,11 @@ void advanceTo(double target_ms) {
         mj_contactForce(m, d, i, f);
         const char* n0 = mj_id2name(m, mjOBJ_GEOM, c.geom[0]);
         const char* n1 = mj_id2name(m, mjOBJ_GEOM, c.geom[1]);
-        std::fprintf(stderr, "        touch %s / %s  depth %.3f  force %.0f  at %.2f %.2f %.2f\n",
-                     n0 ? n0 : mj_id2name(m, mjOBJ_BODY, b0), n1 ? n1 : mj_id2name(m, mjOBJ_BODY, b1), -c.dist, f[0], c.pos[0], c.pos[1], c.pos[2]);
+        // The whole push of the first shape on the second, in the field's axes (normal and friction)
+        double w[3];
+        for (int k = 0; k < 3; k++) w[k] = c.frame[k] * f[0] + c.frame[3 + k] * f[1] + c.frame[6 + k] * f[2];
+        std::fprintf(stderr, "        touch %s / %s  depth %.3f  force %.0f  at %.2f %.2f %.2f  push %.0f %.0f %.0f\n",
+                     n0 ? n0 : mj_id2name(m, mjOBJ_BODY, b0), n1 ? n1 : mj_id2name(m, mjOBJ_BODY, b1), -c.dist, f[0], c.pos[0], c.pos[1], c.pos[2], w[0], w[1], w[2]);
       }
     }
     if (recording && now_ms >= next_record) {
@@ -1990,6 +1999,7 @@ void setup(const RobotSetup& robot_setup, const WorldSetup& world_setup, const B
   LIFT_IN_PER_DEG = envOr("SIM3D_LIFT_IN_PER_DEG", LIFT_IN_PER_DEG);
   GRIP = setting("SIM3D_GRIP", GRIP);
   SIDE_GRIP = setting("SIM3D_SIDE_GRIP", SIDE_GRIP);
+  TILE_SINK = setting("SIM3D_TILE_SINK", TILE_SINK);
   DRIVE_FRICTION_V = setting("SIM3D_DRIVE_FRICTION_V", DRIVE_FRICTION_V);
   STALL_11W_100RPM = setting("SIM3D_STALL_11W", 2.1) * NM;
   STALL_55W_200RPM = setting("SIM3D_STALL_55W", 0.5) * NM;
@@ -2038,6 +2048,19 @@ void softenWheels() {
 }
 
 void setupV4() {
+  // The wheels sunk into the foam tiles: the balls that carry the robot are that much smaller than the wheels
+  for (int k = 0; k < 4; k++) m->geom_size[3 * wheel_geom[k]] = WHEEL_RADIUS - TILE_SINK;
+  // An alliance goal's base: V4 meets its one smooth shape (goal_base_*, bit 256, which robot.xml's shapes look
+  // for), and the 24 slices it is cut into for the pieces (*_rim_*) meet only the pieces and the toggles from here on. The slices' flat inner
+  // faces caught the aligner like gear teeth (sim3d/tools/smooth-goal-contact.py has the whole story).
+  for (int g = 0; g < m->ngeom; g++) {
+    const char* name = mj_id2name(m, mjOBJ_GEOM, g);
+    if (!name) continue;
+    if (std::strncmp(name, "goal_top_", 9) == 0 && std::strstr(name, "_rim_")) {
+      m->geom_contype[g] = 128;
+      m->geom_conaffinity[g] = 4 | 64;
+    }
+  }
   // The string: the first stage can't sit lower than the string wound on the winch allows (cascade: the claw
   // rises LIFT_STAGES x that), so its winch coefficient is the drum's radius
   if (std::getenv("SIM3D_LIFT_IN_PER_DEG")) setTendonCoef(t_string, j_winch, -LIFT_IN_PER_DEG / LIFT_STAGES * 180 / PI);
@@ -2102,7 +2125,7 @@ void startOnField() {
   mjtNum* q = d->qpos + robot_qpos;
   q[0] = world.start_x;
   q[1] = world.start_y;
-  q[2] = 0.002;
+  q[2] = 0.002 - (any_robot ? 0 : TILE_SINK);
   q[3] = std::cos(-true_heading / 2);
   q[4] = 0;
   q[5] = 0;
@@ -2129,7 +2152,7 @@ void startOnField() {
     int jnt = m->body_jntadr[p.body];
     mjtNum* pq = d->qpos + m->jnt_qposadr[jnt];
     const mjtNum* R = d->xmat + 9 * robot_body;
-    double local[3] = {0, CLAW_BACKSTOP_Y + p.radius + 0.02, p.half_length + 0.02};
+    double local[3] = {0, CLAW_BACKSTOP_Y + p.radius + 0.02, p.half_length + 0.02 + TILE_SINK};
     for (int i = 0; i < 3; i++) pq[i] = d->xpos[3 * robot_body + i] + R[3 * i] * local[0] + R[3 * i + 1] * local[1] + R[3 * i + 2] * local[2];
     for (int i = 0; i < 4; i++) pq[3 + i] = q[3 + i];
     // Clear of the robot's parts in front of the backstop (the front distance sensor's shape is 0.1 in ahead of it,
