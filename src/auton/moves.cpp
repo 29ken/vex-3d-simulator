@@ -817,13 +817,23 @@ void grabWallStack(Pt stack, double nextLift, std::vector<Waypoint> through, dou
     }
     driveChassis(0, 0);
     logStep("pushed onto the stack");
-    if (gripped) mclTaken(onField(stack).x, onField(stack).y, WALL_NEIGHBOURS_WITHIN);  // the cups beside it tip over as it comes out
+    if (!gripped) {
+        // Nothing to carry out the side: back the way it came, which is clear, to where it lined up (far enough
+        // from the goal to turn), and stop. Swung out as it is with a stack, a robot that had pivoted on a side
+        // cup during the push ended 3.4 in nearer the wall than usual, and its side flaps rolled the toggle 12 in
+        // along that wall back to yellow (3D sim, Red Left 5, 1 run in 12).
+        followPathThrough({{straightFrom.x, straightFrom.y}, {comingFrom.x, comingFrom.y}}, BACKWARDS, STOP_AT_END, WALL_RUN_SPEED);
+        logStep("wall stack");
+        say("Grab %s: no grip felt; backed out the way it came\n", stack.name);
+        return;
+    }
+    mclTaken(onField(stack).x, onField(stack).y, WALL_NEIGHBOURS_WITHIN);  // the cups beside it tip over as it comes out
     liftTo(nextLift);
 
     double backOutHeading = facingWall - side * backOutDeg;  // on the run-in's side
     swingOutFromWall(backOutHeading, backOutDeg > BACK_OUT_ALONG_WALL ? 0 : WALL_BACK_OUT_STOP_EARLY_DEG);
     logStep("wall stack");
-    say("Grab %s: %s\n", stack.name, gripped ? "gripped" : "no grip felt");
+    say("Grab %s: gripped\n", stack.name);
 }
 
 // Backs onto a second toggle from wherever the robot is and flips it to our colour. `robotCentreAtToggle` and

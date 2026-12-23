@@ -1301,13 +1301,24 @@ void setUpSkills() {
     }
   // The preload: the red/yellow pin, yellow half up (its red half goes down into the goal)
   if (preload_index >= 0) { pieces[preload_index].colour[0] = "red"; pieces[preload_index].colour[1] = "yellow"; }
-  // The match loads, in the order the loading team member brings them (the route's order, src/auton/routes.cpp):
-  // a Cup with a red/yellow pin; a bare blue/yellow pin, yellow up (the first on the second goal: its blue half
-  // goes down into the goal); two more Cups with red/yellow pins; three Cups with blue/yellow pins
-  const int order[7][2] = {{1, 1}, {0, 4}, {2, 2}, {3, 3}, {4, 5}, {5, 6}, {6, 7}};  // cup_ml (0: none), pin_ml
+  // The match loads, in the order and the way up the loading team member brings them (the route's order,
+  // src/auton/routes.cpp). <SG11> lets them be handed over "separately or nested together", any way up. Only the
+  // halves that show score (<SC3>), so a pin in a Cup goes in yellow half down: that half stands in the Cup's
+  // clear half and shows, and the Cup of the next piece hides its other half. The pin on top of a goal shows both.
+  // Pins pin_ml1 to pin_ml3 are red/yellow, pin_ml4 to pin_ml7 blue/yellow (pieces.txt).
+  //   1  Cup + red/yellow pin   the top of the left red goal: yellow 10 and its red half 5
+  //   2  bare blue/yellow pin   the first on the bottom red goal: neither half shows, so a blue one
+  //   3  Cup + blue/yellow pin  onto the bottom red goal
+  //   4  Cup + blue/yellow pin
+  //   5  Cup + red/yellow pin
+  //   6  Cup + red/yellow pin   its top: yellow 10 and its red half 5
+  //   7  bare blue/yellow pin   the first on the centre goal: neither half shows
+  const int order[7][2] = {{1, 1}, {0, 4}, {2, 5}, {3, 6}, {4, 2}, {5, 3}, {0, 7}};  // cup_ml (0: none), pin_ml
   for (auto& o : order) {
     MatchLoad l{o[0] ? find("cup_ml" + std::to_string(o[0])) : -1, find("pin_ml" + std::to_string(o[1]))};
-    if (l.pin >= 0 && (!o[0] || l.cup >= 0)) match_loads.push_back(l);
+    if (l.pin < 0 || (o[0] && l.cup < 0)) continue;
+    if (o[0] && pieces[l.pin].colour[1] == "yellow") std::swap(pieces[l.pin].colour[0], pieces[l.pin].colour[1]);  // yellow half down, in the Cup
+    match_loads.push_back(l);
   }
   if (match_loads.empty()) std::fprintf(stderr, "Note: the field model has no match loads (pin_ml*, cup_ml*): the loader stays empty\n");
   if (const char* e = std::getenv("SIM3D_LOADER_WAIT_MS")) LOADER_WAIT_MS = std::atof(e);
@@ -1608,6 +1619,69 @@ void recordSample(bool all_pieces) {
   samples.push_back(s);
 }
 
+// The end of the period (the run's time limit). Game manual <SC1>: "Scores are calculated five seconds after the
+// Match ends, or once all Scoring Objects, Field Elements, and Robots on the Field come to rest, whichever comes
+// first." So the field control cuts the motors (every one at 0 V, and nothing the code sends after that reaches
+// them), and the physics runs on until the robot and every piece have been still for REST_MS, or GRACE_MS. A
+// piece let go just before the end then counts where it lands, as it does on a field. The run's length and the
+// route error are still those at the end of the period.
+const double GRACE_MS = 5000, REST_MS = 250;
+const double REST_IN_PER_S = 0.3, REST_RAD_PER_S = 0.15;  // slower than this counts as still
+double period_ended_ms = -1;   // when the motors were cut (-1: the run ended by itself)
+double rest_after_ms = 0;      // how long after that everything came to rest
+double period_end_heading = 0; // true_heading when the motors were cut
+std::string still_moving;      // what had not come to rest GRACE_MS after that
+bool robot_disabled = false;
+
+bool everythingStill() {
+  auto still = [](int body) {
+    int jnt = m->body_jntadr[body];
+    if (jnt < 0 || m->jnt_type[jnt] != mjJNT_FREE) return true;
+    const mjtNum* v = d->qvel + m->jnt_dofadr[jnt];
+    return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) < REST_IN_PER_S && std::sqrt(v[3] * v[3] + v[4] * v[4] + v[5] * v[5]) < REST_RAD_PER_S;
+  };
+  if (!still(robot_body)) return false;
+  for (const Piece& p : pieces)
+    if (!still(p.body)) return false;
+  return true;
+}
+
+[[noreturn]] void endOfPeriod() {
+  period_ended_ms = now_ms;
+  period_end_heading = true_heading;
+  robot_disabled = true;
+  recordSample(false);
+  for (auto& entry : motors()) {
+    MotorState& ms = entry.second;
+    if (!(ms.mode == 1 && ms.command == 0)) ms.hold_deg = ms.raw_deg;
+    ms.mode = 1;
+    ms.command = 0;
+  }
+  double next_sample = now_ms + 10;
+  for (double still_ms = 0; now_ms - period_ended_ms < GRACE_MS && still_ms < REST_MS;) {
+    physicsStep();
+    now_ms += 1.0;
+    still_ms = everythingStill() ? still_ms + 1 : 0;
+    if (now_ms >= next_sample) {
+      recordSample(false);
+      next_sample += 10;
+    }
+  }
+  rest_after_ms = now_ms - period_ended_ms;
+  if (rest_after_ms >= GRACE_MS) {  // what was still moving at the 5 s mark
+    auto moving = [](int body) {
+      int jnt = m->body_jntadr[body];
+      if (jnt < 0 || m->jnt_type[jnt] != mjJNT_FREE) return false;
+      const mjtNum* v = d->qvel + m->jnt_dofadr[jnt];
+      return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) >= REST_IN_PER_S || std::sqrt(v[3] * v[3] + v[4] * v[4] + v[5] * v[5]) >= REST_RAD_PER_S;
+    };
+    if (moving(robot_body)) still_moving = "the robot";
+    for (const Piece& p : pieces)
+      if (moving(p.body)) still_moving += (still_moving.empty() ? "" : ", ") + p.name;
+  }
+  finishRun("time limit");
+}
+
 void advanceTo(double target_ms) {
   while (now_ms < target_ms - 1e-9) {
     physicsStep();
@@ -1665,7 +1739,7 @@ void advanceTo(double target_ms) {
       recordSample(false);
       next_record += 10;
     }
-    if (recording && now_ms - record_start >= world.time_limit_s * 1000.0) finishRun("time limit");
+    if (recording && now_ms - record_start >= world.time_limit_s * 1000.0) endOfPeriod();
   }
 }
 
@@ -1737,6 +1811,17 @@ void changeModel() {
   // The field's walls (field.xml's "wall*" boxes; aluminium rails and polycarbonate panels)
   friction("SIM3D_WALL_FRICTION", [&](int g) { const char* n = mj_id2name(m, mjOBJ_GEOM, g); return n && std::strncmp(n, "wall", 4) == 0; });
   friction("SIM3D_TILE_FRICTION", [&](int g) { const char* n = mj_id2name(m, mjOBJ_GEOM, g); return n && std::strcmp(n, "tiles") == 0; });
+  // The goals and their stands: hard plastic. field.xml leaves them MuJoCo's default friction, 1, and MuJoCo uses
+  // the larger of two touching shapes' frictions. So the robot's frame and aligner plate (0.3 in robot.xml: "metal
+  // and polycarbonate on the field's plastic") and the pieces (0.4) all met a goal at 1, as rubber would. A robot
+  // seated 1.5 deg askew on a black goal then wedged its two aligner plates onto the stand (260 N a side) and
+  // spun its wheels for 0.7 to 3 s without backing off (Red Solo AWP, seed 4). ESTIMATE: 0.3, the frame's own.
+  for (int g = 0; g < m->ngeom; g++) {
+    const char* body = mj_id2name(m, mjOBJ_BODY, m->geom_bodyid[g]);
+    const char* geom = mj_id2name(m, mjOBJ_GEOM, g);
+    bool goal = (body && (std::strncmp(body, "stand_", 6) == 0 || std::strncmp(body, "goal_top_", 9) == 0)) || (geom && std::strncmp(geom, "goal_base_", 10) == 0);
+    if (goal) m->geom_friction[3 * g] = setting("SIM3D_GOAL_FRICTION", 0.3);
+  }
   // The toggles' mounts (field.xml's class "mount"): fixed, above the pieces' and toggles' priority, and not the tiles
   friction("SIM3D_TOGGLE_FRICTION", [&](int g) { return root(g) != robot_body && m->geom_priority[g] == 2 && m->geom_contype[g] == 1; });
   // The robot's rubber (robot.xml's priority 2): its flex wheels, and the rest (the toggle's flaps)
@@ -2003,13 +2088,15 @@ bool threadRunning(int32_t id) {
 
 void motorRegister(int32_t port, double free_rpm) { if (free_rpm > 0) motors()[port].free_rpm = free_rpm; }
 void motorVoltage(int32_t port, double volts) {
+  if (robot_disabled) return;
   MotorState& s = motors()[port];
   if (volts == 0 && !(s.mode == 1 && s.command == 0)) s.hold_deg = s.raw_deg;  // where 0 V started (for SIM3D_LIFT_IDLE)
   s.mode = 1;
   s.command = std::max(-12.0, std::min(12.0, volts));
 }
-void motorPercent(int32_t port, double percent) { MotorState& s = motors()[port]; s.mode = 2; s.command = std::max(-100.0, std::min(100.0, percent)); }
+void motorPercent(int32_t port, double percent) { if (robot_disabled) return; MotorState& s = motors()[port]; s.mode = 2; s.command = std::max(-100.0, std::min(100.0, percent)); }
 void motorStop(int32_t port, int brake_mode) {
+  if (robot_disabled) return;
   MotorState& s = motors()[port];
   if (s.mode != 0 || s.stop_mode != (brake_mode < 0 ? s.stopping : brake_mode)) s.hold_deg = s.raw_deg;  // HOLD holds it here
   s.mode = 0;
@@ -2428,53 +2515,114 @@ std::string scoreReport(std::ostringstream& json) {
   return text.str();
 }
 
-// A red skills run's score, from the pins on the goals (scoreReport() first) and the toggles: each red half 5;
-// each yellow half 10 where the toggle of that goal's quadrant shows red and counts (seated, not touched by the
-// robot); 8 for the robot ending in the Midfield (its centre inside). Blue halves: nothing. A goal's quadrant is
-// the wall it is nearest (the field's diagonals divide them); the centre goal has none.
-// Counted two ways, because which halves count is not settled here:
-//   `every`: every half of every pin on a goal. 66799T's own run adds up to its published 118 only this way
-//            (their preload's red half, down inside the goal, and the pins under cups all have to count).
-//   `shown`: only the halves that show, as this simulator has read <SC3> so far (not down inside a goal, not
-//            inside a cup's gray half): a tower of Cup+Pins then scores about one half a pin.
-// TODO: settle it from the manual. The route is the same either way.
+// A red skills run's score, from the pins on the goals (scoreReport() first), the toggles and where the robot
+// stands. Game manual v2.2:
+//   <RSC3> red halves 5, only in a red quadrant or on the centre goal; blue halves 5, only in a blue quadrant or
+//          on the centre goal; yellow halves 10 where they are owned: in a quadrant, when its toggle is set to the
+//          quadrant's colour (<SC4>: seated, no robot touching it); on the centre goal, when the robot ends in the
+//          Midfield. 8 for the robot ending in the Midfield.
+//   <SC3>  only the halves that show count: "A Pin Half is considered visible unless it is partially or fully
+//          nested inside a Goal or the opaque half of a Cup."
+// A quadrant is red or blue by the alliance goal in it (the manual's Quadrant): the -x and -y walls' are red, the
+// +x and +y walls' blue. A goal's quadrant is the wall it is nearest (the field's diagonals divide them).
+// `halves`: per goal, the halves to count. The score is the count over the halves that show (goal_shown). The
+// count over every half (goal_halves) is printed beside it, as what the pins would be worth if nothing hid them:
+// 66799T's own run adds up to its published 118 only that way, which was an earlier manual's wording or theirs.
+// The robot ends in the Midfield when its centre is inside it. <SC6> asks only for any part of it inside, so
+// this is the stricter test. TODO: the Midfield's size is an estimate (MIDFIELD_HALF).
 int skillsScore(const std::vector<std::map<std::string, int>>& halves, std::string& text) {
   std::ostringstream out;
   int total = 0;
+  double rx = d->xpos[3 * robot_body], ry = d->xpos[3 * robot_body + 1];
+  bool midfield = std::fabs(rx) < MIDFIELD_HALF && std::fabs(ry) < MIDFIELD_HALF;
   for (size_t k = 0; k < goals.size() && k < halves.size(); k++) {
     const Goal& g = goals[k];
     auto count = [&](const char* c) { auto it = halves[k].find(c); return it == halves[k].end() ? 0 : it->second; };
-    int red = count("red"), yellow = count("yellow");
-    if (!red && !yellow) continue;
-    std::string wall = std::hypot(g.x, g.y) < 3 ? "" : std::fabs(g.x) > std::fabs(g.y) ? (g.x < 0 ? "-x wall" : "+x wall") : (g.y < 0 ? "-y wall" : "+y wall");
-    bool owned = false;
-    std::string up = "none";
-    for (const Toggle& t : toggles)
-      if (t.wall == wall && !t.faces.empty()) { up = toggleColourUp(t); owned = up == "red" && toggleSeated(t) && !toggleTouchedByRobot(t); }
-    int points = 5 * red + (owned ? 10 * yellow : 0);
+    int red = count("red"), blue = count("blue"), yellow = count("yellow");
+    if (!red && !blue && !yellow) continue;
+    int points = 0;
+    if (std::hypot(g.x, g.y) < 3) {  // the centre goal
+      points = 5 * (red + blue) + (midfield ? 10 * yellow : 0);
+      out << "      " << g.name << ": " << red << " red x 5 + " << blue << " blue x 5 + " << yellow << " yellow x " << (midfield ? 10 : 0)
+          << (midfield ? " (the robot ended in the Midfield)" : " (the robot did not end in the Midfield)") << " = " << points << "\n";
+    } else {
+      std::string wall = std::fabs(g.x) > std::fabs(g.y) ? (g.x < 0 ? "-x wall" : "+x wall") : (g.y < 0 ? "-y wall" : "+y wall");
+      std::string quadrant = wall[0] == '-' ? "red" : "blue";
+      bool owned = false;
+      std::string up = "none";
+      for (const Toggle& t : toggles)
+        if (t.wall == wall && !t.faces.empty()) { up = toggleColourUp(t); owned = up == quadrant && toggleSeated(t) && !toggleTouchedByRobot(t); }
+      int own = quadrant == "red" ? red : blue, other = quadrant == "red" ? blue : red;
+      points = 5 * own + (owned ? 10 * yellow : 0);
+      out << "      " << g.name << ": " << own << " " << quadrant << " x 5 + " << yellow << " yellow x " << (owned ? 10 : 0);
+      if (other) out << " + " << other << (quadrant == "red" ? " blue" : " red") << " x 0";
+      out << " (a " << quadrant << " quadrant; the " << wall << "'s toggle: " << up << (owned || up != quadrant ? "" : ", but not seated or the robot is on it") << ") = " << points << "\n";
+    }
     total += points;
-    out << "      " << g.name << ": " << red << " red x 5 + " << yellow << " yellow x " << (owned ? 10 : 0)
-        << (wall.empty() ? " (no quadrant)" : " (the " + wall + "'s toggle: " + up + (owned || up != "red" ? "" : ", but not seated or the robot is on it") + ")") << " = " << points << "\n";
   }
-  double rx = d->xpos[3 * robot_body], ry = d->xpos[3 * robot_body + 1];
-  bool midfield = std::fabs(rx) < MIDFIELD_HALF && std::fabs(ry) < MIDFIELD_HALF;
   if (midfield) total += 8;
   out << "      the robot " << (midfield ? "ended in the Midfield: 8" : "did not end in the Midfield: 0") << "\n";
   text = out.str();
   return total;
 }
 
+// The Autonomous Win Point for a match auton, game manual v2.2 <SC8>, as far as one robot decides it: "At least
+// six (6) Pin Halves Scored for your Alliance", "At least two (2) Goals each contain at least two (2) Pin Halves
+// Scored for your Alliance" (neither counting quadrants on the far side of the Autonomous Line), and "Neither
+// Robot is contacting the Field Perimeter"; 7 halves and 3 goals at events that qualify for Worlds (Signature
+// events, region championships). A half is Scored when it shows (<SC3>) and is ours: our colour, or yellow in a
+// quadrant whose toggle is set to our colour (<SC5>). The yellow halves on the centre goal are not judged in the
+// Autonomous Period (<SC7>). `ours`: "red" or "blue". Run scoreReport() first.
+std::string awpReport(const std::string& ours) {
+  int halves = 0, goals_with_two = 0;
+  for (size_t k = 0; k < goals.size() && k < goal_shown.size(); k++) {
+    const Goal& g = goals[k];
+    auto count = [&](const std::string& c) { auto it = goal_shown[k].find(c); return it == goal_shown[k].end() ? 0 : it->second; };
+    int scored = count(ours);
+    if (std::hypot(g.x, g.y) >= 3) {  // a quadrant's goal
+      std::string wall = std::fabs(g.x) > std::fabs(g.y) ? (g.x < 0 ? "-x wall" : "+x wall") : (g.y < 0 ? "-y wall" : "+y wall");
+      if ((wall[0] == '-' ? "red" : "blue") != ours) continue;  // the far side of the Autonomous Line
+      for (const Toggle& t : toggles)
+        if (t.wall == wall && !t.faces.empty() && toggleColourUp(t) == ours && toggleSeated(t) && !toggleTouchedByRobot(t)) scored += count("yellow");
+    }
+    halves += scored;
+    if (scored >= 2) goals_with_two++;
+  }
+  bool on_wall = false;
+  for (int c = 0; c < d->ncon && !on_wall; c++) {
+    const char* n0 = mj_id2name(m, mjOBJ_GEOM, d->contact[c].geom[0]);
+    const char* n1 = mj_id2name(m, mjOBJ_GEOM, d->contact[c].geom[1]);
+    bool wall0 = n0 && std::strncmp(n0, "wall", 4) == 0, wall1 = n1 && std::strncmp(n1, "wall", 4) == 0;
+    if (wall0 == wall1) continue;
+    for (int b = m->geom_bodyid[d->contact[c].geom[wall0 ? 1 : 0]]; b > 0; b = m->body_parentid[b]) if (b == robot_body) on_wall = true;
+  }
+  bool ordinary = halves >= 6 && goals_with_two >= 2 && !on_wall, worlds = halves >= 7 && goals_with_two >= 3 && !on_wall;
+  std::ostringstream out;
+  out << "  Autonomous Win Point (game manual <SC8>), this robot alone: " << halves << " pin halves scored for " << ours << ", "
+      << goals_with_two << (goals_with_two == 1 ? " goal" : " goals") << " with 2 or more, the robot " << (on_wall ? "is touching" : "is not touching") << " the wall\n"
+      << "    an ordinary event (6 halves, 2 goals): " << (ordinary ? "earned" : "not earned")
+      << "; a Signature event or region championship (7 halves, 3 goals): " << (worlds ? "earned" : "not earned") << "\n";
+  return out.str();
+}
+
 [[noreturn]] void finishRun(const std::string& reason) {
   recordSample(false);
-  double duration = (now_ms - record_start) / 1000.0;
+  // A run that reached its time limit went on to rest with the motors cut (endOfPeriod()): its length, and what
+  // the code knew of where it was, are those at the end of the period; the score is taken at rest.
+  double ended_ms = period_ended_ms >= 0 ? period_ended_ms : now_ms;
+  double duration = (ended_ms - record_start) / 1000.0;
   double max_error = 0, max_error_t = 0, end_error = 0, end_heading_error = 0;
-  for (const Sample& s : samples) {
+  size_t at_end = samples.empty() ? 0 : samples.size() - 1;  // the last sample of the period itself
+  while (at_end > 0 && samples[at_end].t > ended_ms / 1000.0 + 1e-6) at_end--;
+  for (size_t i = 0; i <= at_end && i < samples.size(); i++) {
+    const Sample& s = samples[i];
     double e = std::hypot(s.bx - s.robot[0], s.by - s.robot[1]);
     if (e > max_error) { max_error = e; max_error_t = s.t; }
   }
   double end_heading = true_heading * 180 / PI;
   if (!samples.empty()) {
-    const Sample& last = samples.back();
+    const Sample& last = samples[at_end];
+    if (period_ended_ms >= 0) end_heading = period_end_heading * 180 / PI;
     end_error = std::hypot(last.bx - last.robot[0], last.by - last.robot[1]);
     end_heading_error = std::remainder(last.bh - end_heading, 360.0);
   }
@@ -2694,9 +2842,16 @@ int skillsScore(const std::vector<std::map<std::string, int>>& halves, std::stri
 
   std::printf("\n%s after %.2f s (%s), 3D simulator\n", run_name.c_str(), duration, reason.c_str());
   if (!samples.empty()) {
-    const Sample& last = samples.back();
+    const Sample& last = samples[at_end];
     std::printf("  Robot ended at     x %7.2f  y %7.2f  heading %7.2f  (field coordinates)\n", last.robot[0], last.robot[1], end_heading);
     if (belief.x) std::printf("  RW thought it was  x %7.2f  y %7.2f  heading %7.2f  (off by %.2f in, %.2f deg)\n", last.bx, last.by, last.bh, end_error, end_heading_error);
+    if (period_ended_ms >= 0) {
+      const Sample& rest = samples.back();
+      std::string after = rest_after_ms < GRACE_MS ? "everything had come to rest " + fmt(rest_after_ms / 1000) + " s later"
+                                                   : "5 s later " + (still_moving.empty() ? std::string("something") : still_moving) + " was still moving";
+      std::printf("  Those are at the end of the period. The motors were cut there; %s, with the robot at x %.2f  y %.2f. The score below is taken then (game manual <SC1>)\n",
+                  after.c_str(), rest.robot[0], rest.robot[1]);
+    }
     if (code_start_known)
       std::printf("  The auton's own start (RW's pose as it began): %.2f,%.2f,%.2f\n", noNegZero(code_start_x),
                   noNegZero(code_start_y), noNegZero(code_start_h));
@@ -2710,10 +2865,12 @@ int skillsScore(const std::vector<std::map<std::string, int>>& halves, std::stri
     std::printf("  The lift sank up to %.2f in (at %.2f s) while the code sent its motors 0 V (SIM3D_LIFT_IDLE: sim3d/README.md)\n", lift_sag_most, lift_sag_at / 1000);
   std::printf("  On the goals at the end:\n%s", score.c_str());
   std::printf("%s", toggle_text.str().c_str());
+  if (!skills_run && !any_robot && (run_name.rfind("Red", 0) == 0 || run_name.rfind("Blue", 0) == 0))
+    std::printf("%s", awpReport(run_name.rfind("Red", 0) == 0 ? "red" : "blue").c_str());
   if (skills_run) {
     std::printf("  Skills: %zu pins on goals; match loads brought to the loader: %zu of %zu\n", pins_on_goals, next_match_load, match_loads.size());
-    std::printf("    Skills score, every pin half on a goal counted (66799T's 118 adds up this way): %d\n%s", skills_points, skills_text.c_str());
-    std::printf("    Skills score, only the halves that show counted (this simulator's reading of <SC3>): %d\n", skills_shown_points);
+    std::printf("    Skills score (game manual v2.2 <RSC3>; only the pin halves that show count, <SC3>): %d\n%s", skills_shown_points, skills_shown_text.c_str());
+    std::printf("    Not the score: every half of every pin on a goal, hidden ones too, would come to %d\n", skills_points);
   }
   std::string sideways = side_model_2d ? std::string("sideways the 2D simulator's skid") : fmt(SIDE_GRIP) + (side_model_wheels ? " sideways at each wheel" : " sideways");
   if (any_robot)

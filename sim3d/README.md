@@ -128,7 +128,7 @@ Set before the command, e.g. `SIM3D_SIDE_GRIP=0.3 sh sim3d/run-all.sh`:
 | `SIM3D_FLAP_PARK_DEG` | 90 | Where the flaps are parked when the program starts, degrees from flat |
 | `SIM3D_FLAP_STIFF` | 0.05 | N·m/rad: how stiff each rubber flap is to bend |
 | `SIM3D_ROBOT_KG`, `SIM3D_PIN_G`, `SIM3D_CUP_G` | the model's | Weights: the robot in kg, a pin and a cup in grams |
-| `SIM3D_TILE_FRICTION`, `SIM3D_PIECE_FRICTION`, `SIM3D_TOGGLE_FRICTION`, `SIM3D_WHEEL_FRICTION`, `SIM3D_FLAP_FRICTION` | 0.8, 0.4, 0.07, 2, 1 | Friction of pieces on the tiles, pieces on plastic and metal, a toggle on its mounts, the claw's flex wheels, the flaps |
+| `SIM3D_TILE_FRICTION`, `SIM3D_PIECE_FRICTION`, `SIM3D_GOAL_FRICTION`, `SIM3D_TOGGLE_FRICTION`, `SIM3D_WHEEL_FRICTION`, `SIM3D_FLAP_FRICTION` | 0.8, 0.4, 0.3, 0.07, 2, 1 | Friction of pieces on the tiles, pieces on plastic and metal, the goals and their stands (against the robot's frame), a toggle on its mounts, the claw's flex wheels, the flaps |
 | `SIM3D_STALL_11W`, `SIM3D_STALL_55W`, `SIM3D_STALL_MA_55W`, `SIM3D_DRIVE_FRICTION_V` | 2.1, 0.5, 1800, 0.4 | Motors: torque in N·m (11 W: at 100 rpm), the 5.5 W's stalled current in mA, volts lost to the drive's friction |
 | `SIM3D_IMU_ERROR`, `SIM3D_IMU_DRIFT` | 0.4, 0.4 | The IMU: percent of each turn it misses, degrees a minute it drifts |
 | `SIM3D_SKILLS=1` | off (on for an auton named Skills) | The skills field and 60 s for any auton ("Skills", above) |
@@ -229,6 +229,66 @@ measure the ones that matter most. The ones marked **matters** change what the r
 | Claw motor's push while turning | 0.23 N·m at 200 rpm | VEX's 5.5 W, 0.5 N·m and 200 rpm limits, with a straight line to 300 rpm (`LINE_55W` in `engine3d.cpp`) | the claw's current and speed, empty |
 | Motors' rotors, gearbox friction | small | `tools/build-robot.py` | - |
 
+## Scoring by the manual, the goals' friction, 13 pins in Skills (2026-12-23, newest notes)
+
+These come after everything below. Where they disagree with an older section, these are right.
+
+- **The score is the game manual's (v2.2).** Only the pin halves that show count (<SC3>): a goal hides one half
+  of its bottom pin and every Cup one, so a goal with n pins shows n halves. The Skills score is <RSC3>'s. A
+  match auton named Red... or Blue... also prints the Autonomous Win Point's count (<SC8>), for this robot
+  alone: an ordinary event asks for 6 scored halves and 2 goals with 2 or more; a Signature event or region
+  championship for 7 and 3 goals; and the robot off the wall.
+- **The period ends as the manual says (<SC1>).** At the time limit the motors are cut, and the physics runs on
+  until the robot and every piece are still, or 5 s. The score is taken then. A piece let go just before the
+  buzzer and still settling counts; one still in the claw does not. The report says how long the rest took and
+  what was still moving.
+- **Goals and their stands were three times too grippy.** Their shapes had MuJoCo's default friction of 1, and
+  where two shapes touch MuJoCo uses the larger, so the robot's frame (0.3) and the pieces (0.4) met a goal at
+  1. A robot that brushed a stand stuck to it: in Solo AWP, 1 run in 12, the two aligners pinched the black
+  goal's stand and the wheels span for 2 s. They are 0.3 now (`SIM3D_GOAL_FRICTION`, an estimate: plastic on
+  plastic). After that, Solo AWP did not jam in 12 runs of each of its four mirrors.
+- **A wall stack with no grip is left alone.** If the claw's motor never stalls at a wall stack, the robot backs
+  out the way it came in. It used to swing out sideways as if it had the piece, 3.4 in nearer the wall than
+  planned, and its flaps rolled the left toggle back to yellow (Red Left 5, 1 run in 12).
+- **The filter: a far thing has to fit as the position stands.** A reading matched to a listed thing over 36 in
+  away (`SURE_RANGE_IN`) is used only if it fits within 1 in (`THING_FIT_IN`), with no allowance for the
+  position's own doubt. Stopped hard beside the left red goal, a reading 2.3 in long off the Cup+Pin on the
+  Midfield's edge, 47 in away and 11 degrees off the right sensor's middle, was let through and moved the
+  position 1 in while the robot stood waiting for its lift; the piece went on 1.5 in off and fell (Skills, 1
+  run in 12). Nearer things keep the allowance: taking it from every thing at the cone's rim as well put the
+  position 3 to 6 in out after the bend to the corner Cup+Pin.
+- **Skills goes for 13 pins**: five on each red goal and three on the centre goal (see Skills below).
+- **Solo AWP earns the ordinary event's win point.** See the table.
+
+### Every route, 12 runs each (seeds 1 to 12), default settings
+
+Whole runs, scored after the rest that follows the buzzer. Times are into the 15 s period.
+
+| Route | Runs | All its pieces on goals | Toggles | Win point, ordinary event (this robot alone) | Last piece let go | Worst position error in any run |
+|---|---|---|---|---|---|---|
+| Red Left 4 | 12 | 4 of 4 in 12 | 1 of 1 in 12 | no (5 halves) | 11.7 to 11.9 s | 1.3 in |
+| Red Right 4 | 12 | 4 of 4 in 12 | 12 | no | | 1.4 in |
+| Blue Left 4 | 12 | 4 of 4 in 12 | 12 | no | | 1.4 in |
+| Blue Right 4 | 12 | 4 of 4 in 12 | 12 | no | | 1.5 in |
+| Red Left 5 | 12 | 5 of 5 in 12 | 12 | earned in 12 (6 halves, 2 goals) | 14.8 to 15.0 s | 1.4 in |
+| Red Right 5 | 12 | 5 of 5 in 12 | 12 | earned in 12 | 14.7 to 14.9 s | 1.5 in |
+| Blue Left 5 | 12 | 5 of 5 in 12 | 12 | earned in 12 | 14.8 to 14.9 s | 1.5 in |
+| Blue Right 5 | 12 | 5 of 5 in 12 | 12 | earned in 12 | 14.8 to 14.9 s | 1.6 in |
+| Red Solo AWP | 12 | 4 of 4 in 12 | 2 of 2 in 12 | earned in 12 (6 halves, 3 goals) | 11.1 to 11.3 s; stopped by 12.8 s | 1.3 in |
+| Red Right AWP | 12 | 4 of 4 in 12 | 2 of 2 in 12 | earned in 12 | stopped by 12.9 s | 1.6 in |
+| Blue Solo AWP | 12 | 4 of 4 in 12 | 2 of 2 in 12 | earned in 12 | stopped by 13.4 s | 1.3 in |
+| Blue Right AWP | 12 | 4 of 4 in 12 | 2 of 2 in 12 | earned in 12 | stopped by 13.7 s | 1.7 in |
+| Skills | 12 | 13 of 13 in 12 | 2 of 2 red in 12 | score 128 in 12 | done 58.3 to 58.6 s into the 60 | 2.3 in |
+
+- **The "5" routes' fifth piece goes on in the last 0.3 s.** It is let go 0.01 to 0.28 s before the buzzer in
+  these 48 runs and settles on the goal during the rest. A real robot a quarter of a second slower ends with it
+  in the claw and scores four. The "4" routes have 3 s to spare.
+- **Solo AWP's sixth step (the last wall stack) never starts**: after the second toggle it needs 3.3 s and about
+  2 are left. So the Signature event's count (7 halves) is not reached by this robot alone.
+- In no run did a route miss a piece it started for, knock a toggle back, or end against the wall.
+- These are on this simulator's default settings. The app applies the values saved in
+  `sim3d/robots/v4/app.json` on top of them, and the routes behave differently with those.
+
 ## The claw letting go (2026-12-23)
 
 A Cup+Pin let go of over open ground used to land 4 to 8 in forward of the claw, lying on its side: as it fell, the
@@ -301,7 +361,7 @@ panel shows their speed.
 The toggle's ratchet motor is the same kind of motor as the claw's, but keeps the weaker model. With the claw's, one sweep
 of the flaps turns the toggle two faces, to the other alliance's colour. Which is real isn't measured: watch a flip.
 
-## The goal contacts were wrong (2026-12-22, newest notes)
+## The goal contacts were wrong (2026-12-22)
 
 Three faults in how the robot met a goal made runs differ for no real reason. All three are fixed in the model and
 the engine; the routes were then re-tuned, because they had been tuned to the faults.
@@ -343,9 +403,10 @@ Position error over those Red Left 4 runs: mean 0.67 in, 90th percentile 1.34 in
 the wall-stack piece let go 0.47 in off the preload pin (it does not slide over it), the cup beside a wall stack taken
 instead of the stack, and one jam after the first wall stack.
 
-## Skills, every route on the final code, and the filter (latest notes)
+## Skills, every route on the final code, and the filter (2026-12-22 notes)
 
-These come after everything below. Where they disagree with an older section, these are right.
+These come after everything below them. The section "Scoring by the manual" above is newer: its results table
+replaces the one here, which was taken before the end-of-period rest and the goals' friction were put right.
 
 ### Every route, on the final code
 
@@ -404,13 +465,31 @@ auton with `SIM3D_SKILLS=1`) gets the skills field and 60 s:
 - The preload is a red/yellow pin, yellow half up.
 - **Match loads:** 7 pins (3 red/yellow, 4 blue/yellow) and 7 cups wait outside the field. One load stands at
   red's corner loader at the start. When the robot has taken it and is more than 16 in away, the next one is
-  put there 1.5 s later (`SIM3D_LOADER_WAIT_MS`). The order is fixed: Cup+pin, bare pin, then Cup+pins.
-- **The score** is printed at the end, two ways, because the two readings of <SC3> differ a lot:
-  - *every pin half on a goal counted*: 66799T's published 118 only adds up this way;
-  - *only the halves that show counted* (a half inside a goal or under a cup does not count): this
-    simulator's earlier reading.
-  Red halves 5, yellow halves 10 where that quadrant's toggle shows red, 8 for ending in the Midfield.
-  **Check which reading the referees use before relying on either number.**
+  put there 1.5 s later (`SIM3D_LOADER_WAIT_MS`). The order and the way up are fixed, and are what the loading
+  team member has to do on the field (the manual's <SG11> allows any):
+
+  | Load | What | For |
+  |---|---|---|
+  | 1 | Cup + red/yellow pin, the pin's yellow half down in the Cup | the top of the left red goal |
+  | 2 | a bare blue/yellow pin | the first pin in the bottom red goal |
+  | 3, 4 | Cup + blue/yellow pin, yellow half down in the Cup | the bottom red goal |
+  | 5, 6 | Cup + red/yellow pin, yellow half down in the Cup | the bottom red goal |
+  | 7 | a bare blue/yellow pin | the first pin in the centre goal |
+
+- **The score** is the manual's (v2.2), printed at the end with each goal's count:
+  - <SC3>: only the pin halves that show count. "A Pin Half is considered visible unless it is partially or
+    fully nested inside a Goal or the opaque half of a Cup."
+  - <RSC3>: a red half 5, in a red quadrant or on the centre goal; a yellow half 10 where it is owned (in a
+    quadrant, its toggle red; on the centre goal, the robot ending in the Midfield); 8 for ending in the
+    Midfield. A blue half scores 5 only in a blue quadrant or on the centre goal.
+  - <RSC4>: every goal starts empty, and <SC2>: a Cup counts only on a pin. So the first thing on any goal
+    has to be a bare pin.
+
+  A goal with n pins on it shows n halves, whichever way up they are: the goal hides one half and each Cup
+  one. The way up only decides their colour, which is why the Cup+pin loads go in yellow half down (that half
+  stands in the Cup's clear half and shows) and why the two bare pins, which show nothing, are blue ones.
+  The line "Not the score" under it adds up every half of every pin, hidden or not. An earlier version of this
+  simulator printed that as a second reading; 66799T's 118 adds up that way, the manual's text does not.
 
 **The route** (`skills()` in `src/auton/routes.cpp`):
 
@@ -421,24 +500,37 @@ auton with `SIM3D_SKILLS=1`) gets the skills field and 60 s:
 5. Match load 1 (Cup + pin), onto the left red goal: five high.
 6. Match load 2 (a bare pin), into the bottom red goal.
 7. Match loads 3 to 6 (Cup + pin), onto the bottom red goal: five high.
-8. Bottom toggle, then into the Midfield.
+8. Match load 7 (a bare pin), kept in the claw.
+9. Bottom toggle. The pin comes down to the tiles for the flip: the flaps share a motor with the lift and are
+   only parked while the lift is down. Flipped with the pin carried 4 in up, they swept the toggle twice, to blue.
+10. That pin into the centre goal, from the south-south-west.
+11. Round the centre goal's west and north sides to the yellow Cup+Pin behind the Midfield, onto the centre
+    goal; then the one by the far corner (the robot stops 16 in short of it and faces it again: sprinted
+    straight at, the claw's line passed 1.5 in beside it), onto the centre goal: three high. The run ends
+    there, in the Midfield.
 
-Each match load only starts if the clock leaves time for it and for step 8.
+Each step from 6 on only starts if the clock leaves time for it and for ending in the Midfield.
 
-**Results, 24 runs (seeds 1 to 24):**
+**Six high on a red goal is out of this robot's reach.** The fifth piece is let go 26.6 in up. A sixth would
+be let go 33.4 in up, and the lift's three stages travel 30 in (`sim3d/model/robot.xml`: `lift1` to `lift3`,
+10 in each). If the real lift goes higher than the CAD's, measure the claw's height at the top and the route
+can take a sixth (`LIFT_PER_CUP_PIN` more).
+
+**Results, 12 runs (seeds 1 to 12), default settings:**
 
 | | |
 |---|---|
-| Pins on goals | 10 in 24 of 24 runs (5 on the left red goal, 5 on the bottom red goal) |
-| Both toggles red | 24 of 24 |
-| Robot in the Midfield at the end | 24 of 24 |
-| Finished | 46.3 to 46.8 s into the 60 s |
-| Score, every pin half counted | 158 (left goal 90, bottom goal 60, Midfield 8). 66799T's run: 118 |
-| Score, only the halves that show | 73 |
-| Position error | mean 0.36 in, 90th percentile 0.69, 99th 1.13; 98.0% of samples within 1 in; worst moment of any run 2.3 in |
+| Pins on goals | 13 in 12 of 12 runs (5 on the left red goal, 5 on the bottom red goal, 3 on the centre goal) |
+| Both toggles red | 12 of 12 |
+| Robot in the Midfield at the end | 12 of 12 |
+| Finished | 58.3 to 58.6 s into the 60 s |
+| Score (the manual's: only the halves that show) | 128 in 12 of 12: left goal 45, bottom goal 45, centre goal 30, Midfield 8 |
+| The route before this one, scored the same way | 73 (10 pins; its match loads went in any way up) |
+| Position error, worst moment of any run | 1.8 to 2.3 in, on the sprint toward the far-corner Cup+Pin (the robot then stops and it settles) |
 
-The seventh match load is never fetched. There are about 13 s left when the run ends, which is margin for a
-real robot that is slower than this model.
+All seven match loads are used. About 1.5 s are left at the end, so a real robot that is 3% slower loses the
+last Cup+Pin (each step from 6 on is only started if the clock leaves time for it and for ending in the
+Midfield; the score is then 118).
 
 The robot's corner passes about 1.5 in from the bottom wall in the turn after each pick-up. An earlier version
 came to the line-up 2 in nearer the wall, struck it in that turn and was shoved 2.5 in sideways (that was the
@@ -448,11 +540,13 @@ came to the line-up 2 in nearer the wall, struck it in that turn and was shoved 
 
 | | 66799T | This route | Why |
 |---|---|---|---|
-| Left red goal | 6 high | 5 high | The lift tops out about 30 in up. A sixth piece is let go 34 in up |
-| Pins on goals | 11 | 10 | The seventh match load has no goal left within the lift's reach |
+| Left red goal | 6 high | 5 high | The lift tops out about 30 in up. A sixth piece is let go 33.4 in up |
+| Centre goal | nothing | 3 high: match load 7, then the two yellow Cup+Pins from behind the Midfield | 30 points, with the robot ending in the Midfield |
+| Pins on goals | 11 | 13 | |
+| Match loads | Cup + pin first, any way up | the order and way up in the table above | Only the halves that show score, so the yellow half goes down in the Cup's clear half, and the two bare pins go where a goal hides them |
 | Order of the field pieces | Midfield, corner, load, wall stack, load | wall stack, corner, Midfield, load | It is Red Left 5's start, which the match routes have proven, and the wall stack goes on while the goal is low |
 | Bottom toggle | left neutral | flipped to red | With it neutral the yellow halves on the bottom goal score nothing |
-| Time | 60 s, about 5.3 s a match load | done at about 46.5 s, about 4.5 s a match load | 13 s to spare, kept as margin for a slower real robot |
+| Score by the manual's rule (halves that show) | not known: it depends on which way up their loads went in | 128 | |
 
 **Estimates in it. Check each on the field before trusting the route:**
 
