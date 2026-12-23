@@ -132,8 +132,13 @@ void redLeft5() {
     // odometry can't see it), brushed the Midfield Cup+Pin 8 runs in 12 and reached the corner piece 2 in off.
     // (-48, -10) first: a reverse off the goal that pivoted left the straight line to (-40, -13) 8.3 in from
     // the goal's centre, and the frame needs 9.2.
+    // It aims 2.3 in to the piece's left as the robot comes (south-east of it): the robot swings 3 in wide on the
+    // bend at pastGoal and is still turning back onto the line when the rollers reach the piece, so its claw
+    // points 2 in to the right of where its centre is going (3D sim, 24 runs: the piece was 1.6 to 2.6 in left of
+    // the claw's middle aimed straight at it, 0.0 to 0.5 with this). TODO: practice. Find the aim again on the field.
     Waypoint pastGoal{-38, -25, 0.55};
-    grabLoosePiece(YELLOW_BY_CORNER, LIFT_ALLIANCE_GOAL + LIFT_PER_PIN + LIFT_PER_CUP_PIN, {{-48, -10}, {-40, -13}, pastGoal});  // then 25 in of straight line at the piece
+    Pt cornerAim{YELLOW_BY_CORNER.x + 1.8, YELLOW_BY_CORNER.y - 1.45, YELLOW_BY_CORNER.name};
+    grabLoosePiece(cornerAim, LIFT_ALLIANCE_GOAL + LIFT_PER_PIN + LIFT_PER_CUP_PIN, {{-48, -10}, {-40, -13}, pastGoal});
     stopAndHold();
     turnToFace(RED_GOAL_LEFT);     // the goal is straight north of the piece
     scoreOnGoal(RED_GOAL_LEFT, LIFT_ALLIANCE_GOAL + LIFT_PER_PIN + LIFT_PER_CUP_PIN);
