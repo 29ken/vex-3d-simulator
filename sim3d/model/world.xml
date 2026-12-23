@@ -12,4 +12,18 @@
   <include file="field.xml"/>
   <include file="pieces.xml"/>
   <include file="robot.xml"/>
+  <!-- Red's corner loader as a Skills run has it: slid 8 in up its bracket by the loading team member, with the
+       match load standing on the tiles under it (game manual figure SG11-2; official field CAD for the sizes). The
+       raised tube's front and sides, and the bracket's two flanges on the wall either side of the piece. Off (no
+       contacts, unseen by the distance sensors) until the engine's setUpSkills() turns them on and field.xml's
+       lowered loader_3 off. -->
+  <worldbody>
+    <body name="loader_3_raised">
+      <geom name="loader_3_raised_front" type="box" pos="-66.53 -58.7632 17.15" size="0.07 2.21 5.55" contype="0" conaffinity="0" rgba=".2 .2 .22 0"/>
+      <geom name="loader_3_raised_side_a" type="box" pos="-68.22 -60.90 17.15" size="1.76 0.07 5.55" contype="0" conaffinity="0" rgba=".2 .2 .22 0"/>
+      <geom name="loader_3_raised_side_b" type="box" pos="-68.22 -56.62 17.15" size="1.76 0.07 5.55" contype="0" conaffinity="0" rgba=".2 .2 .22 0"/>
+      <geom name="loader_3_flange_a" type="box" pos="-69.55 -60.94 6.36" size="0.65 0.15 6.2" contype="0" conaffinity="0" rgba=".2 .2 .22 0"/>
+      <geom name="loader_3_flange_b" type="box" pos="-69.55 -56.58 6.36" size="0.65 0.15 6.2" contype="0" conaffinity="0" rgba=".2 .2 .22 0"/>
+    </body>
+  </worldbody>
 </mujoco>

@@ -74,10 +74,10 @@ double clampTo(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? 
 // ============================================================================
 // Lift: inches the claw rises per degree the lift motors turn. V4 CAD: the motors turn the winch shaft directly
 // and the lift has three moving stages in cascade, so the claw rises 3x what the string winds: 3 x drum radius x
-// pi / 180. The CAD doesn't show what the string winds on: 0.0209 is a 0.4 in radius (sim3d/model/robot.xml's
-// string tendon), which takes the lift to its top, 30 in, in about 1.3 s as the real one does (901E, 2026-12-23;
+// pi / 180. The CAD doesn't show what the string winds on: 0.0272 is a 0.52 in radius (sim3d/model/robot.xml's
+// string tendon), which takes the lift to its top, 30 in, in about 1.0 s (901E, 2026-12-23: "about 1.3 s", then "even faster";
 // it was 0.0131, a guess, and 2.1 s). SIM3D_LIFT_IN_PER_DEG changes it.
-double LIFT_IN_PER_DEG = 0.0209;
+double LIFT_IN_PER_DEG = 0.0272;
 const int LIFT_STAGES = 3;
 // Wheel grip on the tiles: forward, the pull test's pull / weight (TODO.md); sideways, an omni wheel's rollers.
 double GRIP = 0.9;
@@ -289,15 +289,23 @@ std::vector<std::map<std::string, int>> goal_halves; // per goal, every half of 
 // The field starts with every goal empty (game manual, skills set-up), the preload is the red/yellow pin with its
 // yellow half up, and the 7 match-load pins and 7 cups (pieces.xml's pin_ml* and cup_ml*, standing in a row outside
 // the left wall) come in at red's corner loader: the loading team member stands the next one on the tiles at the
-// loader's mouth LOADER_WAIT_MS after the last one was taken and the robot has left. ESTIMATES, both: where a loaded
-// piece ends up for the robot to take (the loader's own shape is only a hull here), and how quick the person is.
+// raised loader LOADER_WAIT_MS after the last one was taken and the robot has left. AN ESTIMATE: how quick the
+// person is.
 bool skills_run = false;
 struct MatchLoad { int cup, pin; };       // indexes into pieces; cup -1: a bare pin
 std::vector<MatchLoad> match_loads;
 size_t next_match_load = 0;
 double loader_clear_since = 0;            // since when nothing has stood at the loader's mouth and the robot has been away, ms
-double LOADER_SPOT_X = -64.7, LOADER_SPOT_Y = -58.7632;  // where a loaded piece stands: against the front of loader_3 (its hull reaches x = -66.46)
+// Where a loaded piece stands: on the tiles in the middle of loader_3's tube (official field CAD: the clear tube is
+// x -69.99 to -66.46, y -60.97 to -56.55), which the loading team member has slid up its bracket, out of the way
+// (game manual figure SG11-2: "introduced through the back of the Loader while it is raised"; a lowered loader's
+// bottom collar, 3.6 in up, would keep a Cup+Pin in). So the piece is against the wall, between the bracket's two
+// flanges, and the robot has to reach right in for it. LOADER_RAISE_IN is AN ESTIMATE from that figure, where the
+// bottom collar is level with the top of the wall.
+double LOADER_SPOT_X = -68.22, LOADER_SPOT_Y = -58.7632;
+const double LOADER_RAISE_IN = 8;
 double LOADER_WAIT_MS = 1500;
+bool loader_raised = false;
 const double MIDFIELD_HALF = 23.55;       // the Midfield taken as the square between the four red/blue Cup+Pins on its edges. ESTIMATE: check the manual
 
 // The field's toggles (sim3d/model/field.xml): bodies that roll on their mounts. Each has a site at the middle
@@ -1269,11 +1277,11 @@ void checkToggles() {
 // Stands a piece upright at a place, at rest. Pieces off the field are asleep, and a sleeping body moved by hand
 // leaves its shapes behind (MuJoCo only refreshes awake bodies), so it is woken first, the way MuJoCo wakes one
 // itself: a force on it (a thousandth of a newton's worth, upward). movePieces() then moves it, next tick.
-struct PieceMove { int piece; double x, y, z; std::string note; };
+struct PieceMove { int piece; double x, y, z; std::string note; bool upside_down; };
 std::vector<PieceMove> piece_moves;
-void putPiece(int piece, double x, double y, double z, const std::string& note = "") {
+void putPiece(int piece, double x, double y, double z, const std::string& note = "", bool upside_down = false) {
   d->xfrc_applied[6 * pieces[piece].body + 2] = 1e-3;
-  piece_moves.push_back({piece, x, y, z, note});
+  piece_moves.push_back({piece, x, y, z, note, upside_down});
 }
 // Every 10 ms: the moves whose pieces are awake by now
 void movePieces() {
@@ -1284,7 +1292,7 @@ void movePieces() {
     int jnt = m->body_jntadr[p.body];
     mjtNum* q = d->qpos + m->jnt_qposadr[jnt];
     q[0] = mv.x; q[1] = mv.y; q[2] = mv.z;
-    q[3] = 1; q[4] = q[5] = q[6] = 0;
+    q[3] = mv.upside_down ? 0 : 1; q[4] = mv.upside_down ? 1 : 0; q[5] = q[6] = 0;  // upside down: half a turn about x (a Cup's gray half up, as pieces.xml has the wall stacks' cups)
     for (int i = 0; i < 6; i++) d->qvel[m->jnt_dofadr[jnt] + i] = 0;
     d->xfrc_applied[6 * p.body + 2] = 0;
     if (!mv.note.empty()) events.push_back(at() + "  " + mv.note);
@@ -1306,23 +1314,35 @@ void setUpSkills() {
   if (preload_index >= 0) { pieces[preload_index].colour[0] = "red"; pieces[preload_index].colour[1] = "yellow"; }
   // The match loads, in the order and the way up the loading team member brings them (the route's order,
   // src/auton/routes.cpp). <SG11> lets them be handed over "separately or nested together", any way up. Only the
-  // halves that show score (<SC3>), so a pin in a Cup goes in yellow half down: that half stands in the Cup's
-  // clear half and shows, and the Cup of the next piece hides its other half. The pin on top of a goal shows both.
+  // halves that show score (<SC3>), and a Cup hides the pin half inside its gray half, so every Cup comes gray
+  // half up with the pin's red or blue half down in it and the yellow half standing out of the top (as the wall
+  // stacks stand). On a goal that Cup's clear half then goes over the yellow top of the pin below, which shows:
+  // every half showing on the stack is yellow. A bare pin comes yellow half up for the same reason.
   // Pins pin_ml1 to pin_ml3 are red/yellow, pin_ml4 to pin_ml7 blue/yellow (pieces.txt).
-  //   1  Cup + red/yellow pin   the top of the left red goal: yellow 10 and its red half 5
-  //   2  bare blue/yellow pin   the first on the bottom red goal: neither half shows, so a blue one
+  //   1  Cup + red/yellow pin   the top of the left red goal: its yellow top, and the yellow top of the pin under it
+  //   2  bare blue/yellow pin   the first on the bottom red goal, blue half down in the goal
   //   3  Cup + blue/yellow pin  onto the bottom red goal
   //   4  Cup + blue/yellow pin
   //   5  Cup + red/yellow pin
-  //   6  Cup + red/yellow pin   its top: yellow 10 and its red half 5
-  //   7  bare blue/yellow pin   the first on the centre goal: neither half shows
+  //   6  Cup + red/yellow pin   its top: five yellow halves show on that goal
+  //   7  bare blue/yellow pin   the first on the centre goal (the field's own Cup+Pins go on it, gray half down)
   const int order[7][2] = {{1, 1}, {0, 4}, {2, 5}, {3, 6}, {4, 2}, {5, 3}, {0, 7}};  // cup_ml (0: none), pin_ml
   for (auto& o : order) {
     MatchLoad l{o[0] ? find("cup_ml" + std::to_string(o[0])) : -1, find("pin_ml" + std::to_string(o[1]))};
     if (l.pin < 0 || (o[0] && l.cup < 0)) continue;
-    if (o[0] && pieces[l.pin].colour[1] == "yellow") std::swap(pieces[l.pin].colour[0], pieces[l.pin].colour[1]);  // yellow half down, in the Cup
     match_loads.push_back(l);
   }
+  // The loader, raised for the run: field.xml's shapes for it are the hulls of a lowered one (a solid block where
+  // the piece stands), so those go, and world.xml's loader_3_raised (the raised tube's walls and the bracket's two
+  // flanges) comes on. Alpha 0 also hides a shape from the distance sensors' beams.
+  auto setBody = [](const char* name, bool on) {
+    int b = mj_name2id(m, mjOBJ_BODY, name);
+    for (int g = 0; b >= 0 && g < m->ngeom; g++)
+      if (m->geom_bodyid[g] == b) { m->geom_contype[g] = on ? 1 : 0; m->geom_conaffinity[g] = on ? 70 : 0; m->geom_rgba[4 * g + 3] = on ? 1 : 0; }
+    return b >= 0;
+  };
+  if (setBody("loader_3_raised", true)) { setBody("loader_3", false); setBody("loader_bar_3", false); setBody("loader_side_3", false); loader_raised = true; }
+  else { LOADER_SPOT_X = -64.7; std::fprintf(stderr, "Note: this world has no loader_3_raised (sim3d/model/world.xml): the loader stays down, and match loads stand in front of it\n"); }
   if (match_loads.empty()) std::fprintf(stderr, "Note: the field model has no match loads (pin_ml*, cup_ml*): the loader stays empty\n");
   if (const char* e = std::getenv("SIM3D_LOADER_WAIT_MS")) LOADER_WAIT_MS = std::atof(e);
   loader_clear_since = now_ms;
@@ -1342,8 +1362,8 @@ void checkLoader() {
   std::string note = "match load " + std::to_string(next_match_load) + " at the loader: ";
   if (l.cup >= 0) {
     const Piece& cup = pieces[l.cup];
-    putPiece(l.cup, LOADER_SPOT_X, LOADER_SPOT_Y, cup.half_length + 0.01, note + describe(cup) + " with " + describe(pin));
-    putPiece(l.pin, LOADER_SPOT_X, LOADER_SPOT_Y, cup.half_length + 0.01 + 3.345);  // standing in the cup's clear half, as the loose Cup+Pins do
+    putPiece(l.cup, LOADER_SPOT_X, LOADER_SPOT_Y, cup.half_length + 0.01, note + describe(cup) + " (gray half up) with " + describe(pin), true);
+    putPiece(l.pin, LOADER_SPOT_X, LOADER_SPOT_Y, cup.half_length + 0.01 + 3.345);  // standing in the cup's top half, as the wall stacks' pins do
   } else {
     putPiece(l.pin, LOADER_SPOT_X, LOADER_SPOT_Y, pin.half_length + 0.01, note + describe(pin) + ", no cup");
   }
@@ -2660,7 +2680,7 @@ std::string awpReport(const std::string& ours) {
   data << "{\"name\":\"";
   for (char c : run_name) { if (c == '"' || c == '\\') data << '\\'; data << c; }
   data << "\",\"reason\":\"" << reason << "\",\"limit\":" << fmt(world.time_limit_s)
-       << ",\"autonStart\":" << fmt(record_start / 1000.0) << ",\"realistic\":" << (world.realistic ? "true" : "false")
+       << ",\"autonStart\":" << fmt(record_start / 1000.0) << ",\"raisedLoaders\":" << (loader_raised ? "[[" + fmt(LOADER_SPOT_X) + "," + fmt(LOADER_SPOT_Y) + "," + fmt(LOADER_RAISE_IN) + "]]" : std::string("[]")) << ",\"periodEnd\":" << (period_ended_ms >= 0 ? fmt(period_ended_ms / 1000.0) : std::string("null")) << ",\"realistic\":" << (world.realistic ? "true" : "false")
        << ",\"liftInPerDeg\":" << (any_robot && any_string < 0 ? 0 : LIFT_IN_PER_DEG) << ",\"grip\":" << GRIP << ",\"sideGrip\":" << (side_model_2d ? std::string("\"2D simulator's skid\"") : side_model_wheels ? "\"" + fmt(SIDE_GRIP) + " at each wheel\"" : fmt(SIDE_GRIP))
        << ",\"liftIdle\":\"" << (lift_idle_hold ? "holds" : "sinks") << "\",\"liftSag\":" << fmt(lift_sag_most)
        << ",\"maxError\":" << fmt(max_error) << ",\"endError\":" << fmt(end_error)
@@ -2750,9 +2770,18 @@ std::string awpReport(const std::string& ours) {
        << ",\"pawlDeg\":" << fmt(PAWL_DEG) << ",\"flapPark\":" << fmt(FLAP_PARK_DEG) << ",\"flapStiff\":" << fmt4(FLAP_STIFF / NM);
   data << ",\"beamHalf\":" << fmt(BEAM_HALF_DEG);
   data << ",\"shapes\":" << readFile(fieldFile("shapes.json")) << ",\"samples\":[";
+  // The replay ends with the period. What the pieces do after the buzzer (the settling the score waits for, <SC1>)
+  // is kept for REPLAY_TAIL_S at most, with the viewer's clock stopped at the buzzer, and then the last sample
+  // of all, so the last picture is always what was scored.
+  const double REPLAY_TAIL_S = 1.0;
+  double tail_from = period_ended_ms >= 0 ? period_ended_ms / 1000.0 + REPLAY_TAIL_S : 1e18, last_t = 0;
   for (size_t i = 0; i < samples.size(); i++) {
     const Sample& s = samples[i];
-    data << (i ? "," : "") << "[" << fmt(s.t);
+    bool last = i + 1 == samples.size();
+    if (s.t > tail_from + 1e-6 && !last) continue;
+    double shown_t = last && s.t > tail_from + 1e-6 ? last_t + 0.01 : s.t;
+    last_t = shown_t;
+    data << (i ? "," : "") << "[" << fmt(shown_t);
     for (int k = 0; k < 3; k++) data << "," << fmt3(s.robot[k]);
     for (int k = 3; k < 7; k++) data << "," << fmt4(s.robot[k]);
     data << "," << fmt3(s.lift) << "," << fmt(s.open) << "," << s.held << "," << fmt(s.bx) << "," << fmt(s.by) << "," << fmt(s.bh)

@@ -37,11 +37,12 @@ inline constexpr std::int8_t RATCHET_MOTOR = 10;
 // cartridge here makes every flip stop in the wrong place. TODO: check
 inline constexpr int RATCHET_MOTOR_RPM = 200;
 
-// How far the claw rises for one degree of the lift motors, inches. The real lift reaches its top, 30 in up, in
-// about 1.3 s (901E, 2026-12-23), and its 200 rpm motors turn about 1100 degrees a second under load: 0.021.
+// How far the claw rises for one degree of the lift motors, inches. The real lift reaches its top, about 36 in up (it stacks six high on an alliance goal), in
+// about 1.3 s, then "the lift should be even faster" (901E, 2026-12-23): 0.0272 is about 1.0 s with its 200 rpm
+// motors turning about 1050 degrees a second under load. AN ESTIMATE: time the real lift and set this from it.
 // It was 0.0131, a guess at the string's drum (the CAD doesn't show it), which made the lift take 2.1 s.
 // TODO: practice: the claw's height at two "Lift" readings on the brain screen, inches / degrees.
-inline constexpr double LIFT_INCHES_PER_DEGREE = 0.02094;
+inline constexpr double LIFT_INCHES_PER_DEGREE = 0.02723;
 inline constexpr double LIFT_DEG_PER_IN = 1 / LIFT_INCHES_PER_DEGREE;
 
 // Lift heights the autons use, in winch degrees above the bottom (inches x LIFT_DEG_PER_IN). To find one:

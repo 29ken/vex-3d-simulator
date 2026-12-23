@@ -112,7 +112,12 @@ const SIM = /*SIM3D_DATA*/null;
   // ch: SIM.channels' angles in radians; moved / mov: [index, x, y, z, qw, qx, qy, qz] of pieces / SIM.movable parts
   // that moved, all of them in the first sample)
   // Times are the program's clock, as in the route's own log: the auton starts at SIM.autonStart, after initialize()
-  document.getElementById('title').textContent = SIM.name + ' · auton ' + (S[S.length - 1][0] - SIM.autonStart).toFixed(2) + ' s (' + SIM.reason + ') · times from the program\'s start, as in its log';
+  // The clock and the events show the auton's own time: 0 as it starts, 15.00 at a match auton's buzzer. A run that
+  // reached its time limit has up to a second more of samples (SIM.periodEnd on): the motors are off and the pieces
+  // are settling, and the clock stays at the buzzer.
+  const T0 = SIM.autonStart || 0, T_END = SIM.periodEnd != null ? SIM.periodEnd : S[S.length - 1][0];
+  const autonTime = t => Math.max(0, Math.min(t, T_END) - T0);
+  document.getElementById('title').textContent = SIM.name + ' · auton ' + autonTime(T_END).toFixed(2) + ' s (' + SIM.reason + ') · times are the auton\'s own (its log\'s, from the program\'s start, are ' + T0.toFixed(2) + ' s more)';
 
   // ---- Scene: field coordinates (x right, y up the field, z up), inches ----
   const canvas = document.getElementById('view');
@@ -419,6 +424,10 @@ const SIM = /*SIM3D_DATA*/null;
         }
         continue;
       }
+      // A raised loader (a Skills run's): its tube and collars are drawn that much higher; the bracket stays
+      if (/^loader/.test(g.look || '') && g.at[0] === 'fixed' && !g.places)
+        for (const [lx, ly, up] of SIM.raisedLoaders || [])
+          for (let i = 0; i < P.length; i += 3) if (Math.abs(P[i] - lx) < 5 && Math.abs(P[i + 1] - ly) < 4) P[i + 2] += up;
       const geometry = creasedGeometry(P, new Uint32Array(buf, g.idx, g.ni), null);
       if (g.at[0] === 'half') {
         for (const p of pieces) {
@@ -636,7 +645,7 @@ const SIM = /*SIM3D_DATA*/null;
   if (!events.length) eventList.innerHTML = '<span class="note">The claw took nothing and the toggle wasn\'t flipped.</span>';
   const eventButtons = events.map(ev => {
     const b = document.createElement('button');
-    b.textContent = ev.text.trim();
+    b.textContent = ev.text.trim().replace(/^[\d.]+(?= s)/, t => autonTime(parseFloat(t)).toFixed(2));
     if (/NOT at the toggle|too low|not over a goal/.test(ev.text)) b.classList.add('warn');
     b.addEventListener('click', () => { if (isFinite(ev.t)) { k = indexAt(ev.t); playTime = S[k][0]; draw(); } });
     eventList.appendChild(b);
@@ -725,7 +734,7 @@ const SIM = /*SIM3D_DATA*/null;
     renderer.render(scene, camera);
 
     slider.value = k;
-    clock.textContent = fmt(s[0]) + ' / ' + fmt(S[S.length - 1][0]) + ' s';
+    clock.textContent = fmt(autonTime(s[0])) + ' / ' + fmt(autonTime(T_END)) + ' s' + (s[0] > T_END + 1e-6 ? ' · buzzer: motors off' : '');
     const err = Math.hypot(s[11] - s[1], s[12] - s[2]);
     const held = s[10] >= 0 ? SIM.pieces[s[10]] : null;
     // The claw arms' opening (each arm's turn from the CAD pose, + = open: arm_l about +z, arm_r about -z) and the
