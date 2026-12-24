@@ -229,31 +229,92 @@ measure the ones that matter most. The ones marked **matters** change what the r
 | Claw motor's push while turning | 0.23 N·m at 200 rpm | VEX's 5.5 W, 0.5 N·m and 200 rpm limits, with a straight line to 300 rpm (`LINE_55W` in `engine3d.cpp`) | the claw's current and speed, empty |
 | Motors' rotors, gearbox friction | small | `tools/build-robot.py` | - |
 
-## 168 in Skills: tried, and 4 s short (2026-12-23, newest notes)
+## 168 in Skills (2026-12-24, newest notes)
 
-The ask: less time getting to and from the second toggle, faster match loads (as in 33502's video), and
-with the time a 16th pin. Every figure below is from whole runs on the default settings. Skills is
-unchanged by all of it: still 15 pins, 158, as in the section after this one. Seeds 1, 7 and 18 give the
-same run, line for line, as before.
+Skills now places 16 pins: 168. The robot's own numbers are as they were: top speed, acceleration and
+cornering limit (`src/rw-config.cpp`), the lift's speed, and every simulator setting. The 4 s came out of
+waits and stops. Every figure below is from whole runs on the default settings, the real 60 s clock.
 
-**A 16th pin exists, and takes 63.5 to 64.3 s.** It is a fourth piece on the centre goal: the wall
-stack by the bottom black goal, 28 in along the wall from the bottom toggle. The ending for it
-(`SKILLS_SIXTEEN` in `src/auton/routes.cpp`, off) takes match load 7 straight to the centre goal,
-reverses onto the toggle, goes from the toggle to that wall stack as Solo AWP does, and then takes the
-two yellow Cup+Pins. On a clock lengthened to 67 s:
-
-| | runs of 12 |
+| Skills, seeds 1 to 96 | runs |
 |---|---|
-| all 16 pins placed | 11 |
-| 168 scored | 10 |
-| over, after the start | 63.5 to 64.3 s |
+| 168 (16 pins, both toggles red, ended in the Midfield) | 93 of 96 |
+| 158 (the last Cup+Pin left out by the clock) | 1 |
+| 148 (a Cup+Pin let go 3.9 in off the left red goal, 16 s in) | 1 |
+| 138 (the bottom red goal's wall stack missed, then the last Cup+Pin left out) | 1 |
 
-The two that missed: one lost the stack at the wall, one rolled the toggle a face too far. Switched on
-with the real 60 s clock it scores 148 in 10 runs of 12 (14 pins: both yellow Cup+Pins are left out), so
-it stays off. The toggle and the 16th pin cost 8.4 s together; the toggle alone costs 4.2 s in the ending
-in use. Other orders of the same pieces were costed from these step times (the bottom toggle from the
-bottom goal, a start on the bottom toggle, the wall stack onto the bottom red goal): none came out under
-63.5 s.
+In the 93 the last piece is let go 58.82 to 59.92 s after the start (mean 59.34), always before the
+buzzer, and no piece is let go more than 0.6 in off a goal's middle. The 15-pin route this replaces, over
+seeds 1 to 48: 158 in 46, 148 in one, and one run that fell apart (60). The 12 match routes are untouched:
+36 runs (3 of each) are the same, line for line, as before.
+
+**The 16th pin** is a fourth piece on the centre goal: the wall stack by the bottom black goal, 28 in
+along the wall from the bottom toggle. The order from the loader, holding match load 7:
+
+| step | s |
+|---|---|
+| the pin onto the centre goal, straight from the loader | 2.6 to 2.7 |
+| tail first to the bottom toggle's right half, toggle red | 3.5 to 3.6 |
+| that wall stack, from the toggle, onto the centre goal | 3.9 |
+| the yellow Cup+Pin behind the Midfield | 3.8 |
+| the yellow Cup+Pin by the far corner | 4.0 to 4.2 |
+
+Driven as first written it took 63.5 to 64.3 s. Where the 4 s came from, each measured on whole runs:
+
+| change | s |
+|---|---|
+| stops held only until the wheels are still, not a flat 100 ms | -0.3 |
+| the bottom red goal's wall stack second, not last (no 0.75 s wait for the lift); the reverse from the centre goal to the toggle at speed, in one path; from the left goal to the loader at top speed, the turn there cut off early; 90 ms to set a piece down and 70 ms to let go, in place of 110 and 110 | -2.0 together |
+| those two down to 70 and 60 ms; "stopped against the goal" after 20 ms, not 40 | -0.9 |
+| no stop on the way to the Cup+Pin by the far corner | -0.3 |
+| turns cut off 8° early, not 4° (the drive that follows steers) | -0.8 |
+| the turn in front of the bottom toggle cut off early like the rest (see below) | -0.2 |
+| given back: the reverse off a fifth or sixth piece at 20 in/s, not 30 (see below) | +0.16 |
+
+The short waits are switched on by `quickHolds(true)` in `skills()` and off again at every start, so no
+match route has them.
+
+Tried and left out:
+
+- slowing for a goal from 6 or 7 in out, not 8: pieces let go up to 2.3 in off, two runs of 12 collapsed;
+- backing off a goal at 38 in/s, not 30: stacks knocked down;
+- 40 ms of grip at the loader, not 80: 8 runs of 12 complete;
+- turns cut off 9° or 10° early: 0.2 and 0.4 s more, and one run in 48 each fell apart (a piece let go
+  3.8 in off). At 12°, 4 runs in 12;
+- a stop counted as still under 5 in/s, not 2: the toggle missed;
+- 150 ms pressed on the wall before the flaps start, not 250: the toggle a face too far, 5 runs in 48;
+- onto the toggle in one arc, without the stop and turn: 1.2 to 2.5 in off along the wall, and the wall
+  stack lost in 9 runs of 12. Two reverse bends to come down the toggle's own line: the robot slid 3.5 in
+  sideways unseen, 0 runs of 12.
+
+**Four faults found on the way, and fixed.**
+
+- *The robot went over, 1 run in 48.* Off a sixth piece the 8 in reverse ends in locked wheels at about
+  20 in/s with the lift still 23 in up. The robot rocks 5 to 6° onto its back wheels, the turn to the
+  loader starts at the top of that, and in one run it carried on over. (The stop check reads the wheels,
+  and locked wheels read as still.) With the lift 20 in up or more as it starts, that reverse is now held
+  to 20 in/s: it rocks 3°.
+- *The wall stack missed, 1 run in 24.* By the end of this route the robot is 0.2 to 0.5 in west of where
+  it believes it is on the bend into that stack. The claw's line then passed 0.13 in from the stack's
+  middle, where 0.7 is usual: its leading arm met the bare cup beside the stack square on, the robot
+  stopped 0.6 in short, and the claw took the cup. The run is now aimed 0.8 in east of the stack
+  (`SKILLS_16_STACK_EAST_IN`); 0.4, 0.8 and 1.2 in each took the stack in 24 runs of 24.
+- *What happened next cost 40 points.* The bare cup went onto the centre goal's pin and the yellow
+  Cup+Pins on top of it: 128. `grabWallStack()` now reports a miss, and the route then opens the claw,
+  backs 6 in out from around the cup, and goes on to the two yellow Cup+Pins: 158 on that run.
+
+- *The bottom toggle a face too far, 7 runs in 288.* The first of the two flips rolled the bar two
+  faces, so the second took it past red to yellow: 108. The robot was square on the wall and in place each
+  time, and it was not where along the toggle it stood (0.3 and 0.5 in nearer the middle: 2 runs in 48
+  each) nor the wait between the flips (220 and 300 ms for 150: the same runs). What the runs had in
+  common: after the exact turn in front of the toggle they reached the wall already square. The others
+  arrived 1.5° off, were squared by the wall with a quarter inch of scrub along it, and never failed. The
+  turn is now cut off early like every other, so every run arrives a few degrees off: red in 96 runs of 96.
+  Why the scrub matters to the toggle is not understood; the same turn is 0.2 s quicker.
+
+**The margin is the clock: 0.1 to 1.2 s.** Each of the last three pieces is started only if the clock leaves time for it
+(`SKILLS_16_STACK_S`, `SKILLS_CENTRE_FIRST_S`, `SKILLS_CENTRE_SECOND_S`), and the robot is back inside the
+Midfield a second before it lets the last one go, so a slow run ends on 158, not less. On the real robot
+every wait named above is an estimate until it is tried, one at a time (TODO.md).
 
 **The match-load cycle is 3.77 s and the drive sets it.** From the bottom goal, 32 in each way:
 
@@ -267,30 +328,19 @@ bottom goal, a start on the bottom toggle, the wall stack onto the bottom red go
 | in to the goal | 0.82 to 0.93 |
 | let go | 0.22 |
 
-The piece is in the claw 0.04 s after the drive in ends and the reverse starts 0.12 s after it: 33502's
-robot sits at the loader about 0.45 s, and its whole cycle is about 3.3 s over about 3 ft.
+(Those steps were timed before the short waits. From one match load let go to the next, a cycle averaged
+3.84 to 3.86 s then and 3.65 to 3.68 s now; the last one, onto the sixth-high stack, is still 3.85 s: the
+lift's climb sets it.) The piece is in the claw 0.04 s after the drive in ends and the reverse starts
+0.12 s after it: 33502's robot sits at the loader about 0.45 s, and its whole cycle is about 3.3 s over
+about 3 ft.
 
 - **33502's way, no turn on the spot** (a reverse arc out of the loader, a forward arc into the goal,
   and the same back): 4.14 s a cycle, 0.37 s slower, and pieces lost in 4 runs of 6. `rw-config.cpp`
   holds a bend to 55 in/s² sideways (`path_max_lateral_accel`), under the 0.2 g the omni wheels are
   given here, so a 8 to 10 in arc is driven at 21 to 23 in/s. A turn on the spot needs no sideways grip.
 - **More acceleration** (`profile_max_accel`, 150 in/s²): at 180 the run ends 0.6 s sooner and loses
-  pieces in 5 runs of 6; at 220 it places 7 or 8 pins and the position is lost by up to 105 in.
-
-Both numbers are estimates until they are measured on the robot (TODO.md). They are what would have to
-be better for the cycle to come down.
-
-**The run to the second toggle is 2.8 s and stays.** It is 68.6 in tail first round the north of the
-bottom goal, then 1.6 s on the toggle and 2.1 s to the centre goal.
-
-- Higher speeds on its first two legs: 0.07 to 0.11 s sooner, and one run of six stood 5.31 in from
-  the toggle's middle (a flap jams from about 5.6).
-- The shorter way along the bottom wall (1.9 s, used until the bottom wall stack was added) is still
-  shut: the bare cup knocked over at that wall stack now stays where it falls, at about (-25.5, -66),
-  and that is inside the strip the robot needs (six runs; in one it lay at (-23.1, -63.6)).
-- The bottom wall stack second instead of last, which saves a 0.75 s wait for the lift: the last piece
-  is let go 0.07 to 0.93 s sooner, and one run of six came to the toggle 5.60 in from its middle and
-  left it yellow, 60 points.
+  pieces in 5 runs of 6; at 220 it places 7 or 8 pins and the position is lost by up to 105 in. Left at
+  150.
 
 ## A faster lift, the buzzer, the raised loader, 15 pins in Skills, rolling resistance (2026-12-23)
 
