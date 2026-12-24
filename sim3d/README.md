@@ -229,7 +229,70 @@ measure the ones that matter most. The ones marked **matters** change what the r
 | Claw motor's push while turning | 0.23 N·m at 200 rpm | VEX's 5.5 W, 0.5 N·m and 200 rpm limits, with a straight line to 300 rpm (`LINE_55W` in `engine3d.cpp`) | the claw's current and speed, empty |
 | Motors' rotors, gearbox friction | small | `tools/build-robot.py` | - |
 
-## A faster lift, the buzzer, the raised loader, 15 pins in Skills, rolling resistance (2026-12-23, newest notes)
+## 168 in Skills: tried, and 4 s short (2026-12-23, newest notes)
+
+The ask: less time getting to and from the second toggle, faster match loads (as in 33502's video), and
+with the time a 16th pin. Every figure below is from whole runs on the default settings. Skills is
+unchanged by all of it: still 15 pins, 158, as in the section after this one. Seeds 1, 7 and 18 give the
+same run, line for line, as before.
+
+**A 16th pin exists, and takes 63.5 to 64.3 s.** It is a fourth piece on the centre goal: the wall
+stack by the bottom black goal, 28 in along the wall from the bottom toggle. The ending for it
+(`SKILLS_SIXTEEN` in `src/auton/routes.cpp`, off) takes match load 7 straight to the centre goal,
+reverses onto the toggle, goes from the toggle to that wall stack as Solo AWP does, and then takes the
+two yellow Cup+Pins. On a clock lengthened to 67 s:
+
+| | runs of 12 |
+|---|---|
+| all 16 pins placed | 11 |
+| 168 scored | 10 |
+| over, after the start | 63.5 to 64.3 s |
+
+The two that missed: one lost the stack at the wall, one rolled the toggle a face too far. Switched on
+with the real 60 s clock it scores 148 in 10 runs of 12 (14 pins: both yellow Cup+Pins are left out), so
+it stays off. The toggle and the 16th pin cost 8.4 s together; the toggle alone costs 4.2 s in the ending
+in use. Other orders of the same pieces were costed from these step times (the bottom toggle from the
+bottom goal, a start on the bottom toggle, the wall stack onto the bottom red goal): none came out under
+63.5 s.
+
+**The match-load cycle is 3.77 s and the drive sets it.** From the bottom goal, 32 in each way:
+
+| step | s |
+|---|---|
+| back off the goal | 0.31 |
+| stop, turn round | 0.60 |
+| to the loader | 0.71 |
+| grip, 7 in back out | 0.64 |
+| stop, turn round | 0.45 |
+| in to the goal | 0.82 to 0.93 |
+| let go | 0.22 |
+
+The piece is in the claw 0.04 s after the drive in ends and the reverse starts 0.12 s after it: 33502's
+robot sits at the loader about 0.45 s, and its whole cycle is about 3.3 s over about 3 ft.
+
+- **33502's way, no turn on the spot** (a reverse arc out of the loader, a forward arc into the goal,
+  and the same back): 4.14 s a cycle, 0.37 s slower, and pieces lost in 4 runs of 6. `rw-config.cpp`
+  holds a bend to 55 in/s² sideways (`path_max_lateral_accel`), under the 0.2 g the omni wheels are
+  given here, so a 8 to 10 in arc is driven at 21 to 23 in/s. A turn on the spot needs no sideways grip.
+- **More acceleration** (`profile_max_accel`, 150 in/s²): at 180 the run ends 0.6 s sooner and loses
+  pieces in 5 runs of 6; at 220 it places 7 or 8 pins and the position is lost by up to 105 in.
+
+Both numbers are estimates until they are measured on the robot (TODO.md). They are what would have to
+be better for the cycle to come down.
+
+**The run to the second toggle is 2.8 s and stays.** It is 68.6 in tail first round the north of the
+bottom goal, then 1.6 s on the toggle and 2.1 s to the centre goal.
+
+- Higher speeds on its first two legs: 0.07 to 0.11 s sooner, and one run of six stood 5.31 in from
+  the toggle's middle (a flap jams from about 5.6).
+- The shorter way along the bottom wall (1.9 s, used until the bottom wall stack was added) is still
+  shut: the bare cup knocked over at that wall stack now stays where it falls, at about (-25.5, -66),
+  and that is inside the strip the robot needs (six runs; in one it lay at (-23.1, -63.6)).
+- The bottom wall stack second instead of last, which saves a 0.75 s wait for the lift: the last piece
+  is let go 0.07 to 0.93 s sooner, and one run of six came to the toggle 5.60 in from its middle and
+  left it yellow, 60 points.
+
+## A faster lift, the buzzer, the raised loader, 15 pins in Skills, rolling resistance (2026-12-23)
 
 These come after everything below. Where they disagree with an older section, these are right.
 
@@ -580,7 +643,7 @@ auton with `SIM3D_SKILLS=1`) gets the skills field and 60 s:
 - The preload is a red/yellow pin, yellow half up.
 - **Match loads:** 7 pins (3 red/yellow, 4 blue/yellow) and 7 cups wait outside the field. One load stands at
   red's corner loader at the start. When the robot has taken it and is more than 16 in away, the next one is
-  put there 1.5 s later (`SIM3D_LOADER_WAIT_MS`). The loader is raised for the robot (see the newest notes), so
+  put there 1.5 s later (`SIM3D_LOADER_WAIT_MS`). The loader is raised for the robot (see the notes on the raised loader), so
   the load stands on the tiles against the wall. The order and the way up are fixed, and are what the loading
   team member has to do on the field (the manual's <SG11> allows any). **Every Cup gray half up, the pin's red
   or blue half down in it, the yellow half out of the top; a bare pin yellow half up:**
@@ -708,7 +771,7 @@ trip (3.8 s) goes.
   step 7b's back-up.
 - A flap jamming on the bottom toggle's mount: step 9's 0.4 in.
 - A Cup knocked over at the first wall stack rolling across the field into the robot's way: the rolling
-  resistance in the newest notes above.
+  resistance in the notes on the faster lift above.
 
 **What is left.** In the versions before the rolling resistance, seed 7 took the yellow Cup+Pin by the corner
 with the pin but not its Cup (the rollers pushed it 3.4 in before they had it) and let the bare pin go 3.4 in
@@ -1011,7 +1074,7 @@ these runs are the first test of the grabs. Both set-ups run the same robot code
    - The flaps' stiffness. The first toggle's flip from four starts in both set-ups (8 runs at each of 10 stiffnesses
      from 0.02 to 0.07 N·m/rad; the default is 0.05): 78 of 80 turned one face and seated, 2 stopped unseated at 171
      and 173 degrees, close to tipping over. At 0.1 the flaps are too stiff: 0 of 8, the bar turned 5 degrees.
-   - The sweep. Settled 2026-12-23 (see the newest notes): the flaps' tips behind the robot go up, the other
+   - The sweep. Settled 2026-12-23 (see "The flaps turn the other way" in the notes on scoring by the manual): the flaps' tips behind the robot go up, the other
      alliance's colour comes up first, and a flip is two rolls (`TOGGLE_FLIPS_RED` and `TOGGLE_FLIPS_BLUE` in
      `src/auton/moves.cpp`).
 6. **The lift sinks** 0.5 to 2.0 in during a route at 0 V.
