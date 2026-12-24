@@ -1488,6 +1488,9 @@ double rotationSensorRpm(int32_t port) { return trackers()[port].rpm; }
 void fieldPieceTaken(double x, double y) { (void)x; (void)y; }  // the 3D field's pieces move for real
 double distanceMm(int32_t port) { auto it = distances().find(port); return it == distances().end() ? 9999 : it->second.mm; }
 uint32_t distanceTimestamp(int32_t port) { auto it = distances().find(port); return it == distances().end() ? 0 : it->second.stamp; }
+// A stand-in so the robot's code links: the engine that draws what the MCL did with each reading isn't in this
+// repository yet (Tyler Early's own simulator changes)
+void mclReading(int32_t port, int what) { (void)port; (void)what; }
 
 bool competitionEnabled() { return comp_enabled; }
 bool competitionAutonomous() { return comp_auton; }
