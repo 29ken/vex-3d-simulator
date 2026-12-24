@@ -229,7 +229,7 @@ measure the ones that matter most. The ones marked **matters** change what the r
 | Claw motor's push while turning | 0.23 N·m at 200 rpm | VEX's 5.5 W, 0.5 N·m and 200 rpm limits, with a straight line to 300 rpm (`LINE_55W` in `engine3d.cpp`) | the claw's current and speed, empty |
 | Motors' rotors, gearbox friction | small | `tools/build-robot.py` | - |
 
-## A faster lift, the buzzer, the raised loader, 14 pins in Skills (2026-12-23, newest notes)
+## A faster lift, the buzzer, the raised loader, 15 pins in Skills, rolling resistance (2026-12-23, newest notes)
 
 These come after everything below. Where they disagree with an older section, these are right.
 
@@ -243,7 +243,7 @@ These come after everything below. Where they disagree with an older section, th
   (Red Right 5, seed 3), 6 in each way with it 28 in up at 35 in/s. The sooner the lift is up, the more of that
   there is as the piece is let go:
 
-  | Lift | Climbs, with a piece | Skills, 12 runs | The sixth piece on the bottom goal, off the goal's centre |
+  | Lift | Climbs, with a piece | Skills (the 14-pin route of that day, 148 at most), 12 runs | The sixth piece on the bottom goal, off the goal's centre |
   |---|---|---|---|
   | 0.0272 in a degree (now) | 25.7 in/s | 148 in 12 | 0.04 to 0.16 in |
   | 0.033 | 29 in/s | 148 in 5 and 6 (two tunings) | 0.3 to 1.4 in |
@@ -270,9 +270,19 @@ These come after everything below. Where they disagree with an older section, th
   it and the yellow half standing out of the top, as the wall stacks stand; a bare pin comes yellow half up. On
   a goal each Cup's clear half then goes over the yellow top of the pin below, which shows, so every half that
   shows on the two red goals is yellow. That alone took Skills from 128 to 138, with the same pieces.
-- **Skills: 14 pins, 148.** The bottom red goal goes six high: after its five match loads the robot takes the
-  wall stack 21 in south of it (`STACK_BY_RED_GOAL_BOTTOM`) and sets it on top, 33.4 in up. See Skills below
-  for the three things that step needed, and for why the left goal stays at five.
+- **Skills: 15 pins, 158, in 24 runs of 24.** Both red goals go six high and the centre goal three. The bottom
+  goal's sixth piece is the wall stack 21 in south of it (`STACK_BY_RED_GOAL_BOTTOM`); the left goal's is the
+  wall stack by the left black goal, 51 in away, taken third (4.1 s there and back). That is one piece more
+  than the run had time for (it came out 1.2 to 1.7 s over the 60), and the time was found in three places,
+  2.2 s in all: see "Six high on both red goals" under Skills below.
+- **A piece on its side no longer rolls for ever.** The contacts on the tiles are 3-D, sliding friction only, so
+  nothing slowed a rolling piece: a bare Cup knocked over at the first wall stack rolled 45 in across the
+  field in 10 s and lay in the robot's way 40 s later (Skills, seed 18: the robot's tail ran onto it, it never
+  reached the bottom toggle, 88 points). A lying piece on the tiles now gets a torque against its rolling,
+  `SIM3D_ROLL_RESISTANCE` (0.02, an ESTIMATE for hard plastic on foam) times its radius times its weight
+  (`stepRolling()` in `engine3d.cpp`). That Cup now stops 2.5 in from where it fell. Roll a Cup on a tile at
+  walking pace to check it: at 0.02 it stops from 9 in/s in about a foot. MuJoCo's own 6-D contact would do
+  the same, but with 91 pieces on the tiles it overflows the solver's memory.
 - **A hurried toggle flip starts 3 in out** (`TOGGLE_FLAPS_FROM_IN`, was 2.5): the faster lift leaves the flaps a
   ratchet click further round, and the Solo AWP's last flip was late on 3 runs of 48.
 
@@ -282,26 +292,31 @@ Whole runs, scored after the rest that follows the buzzer. Times are into the 15
 
 | Route | Runs | All its pieces on goals | Toggles our colour | Win point, ordinary event (this robot alone) | Last piece let go | Worst position error in any run |
 |---|---|---|---|---|---|---|
-| Red Left 4 | 12 | 4 of 4 in 12 | 12 | no (5 halves) | 11.8 to 12.0 s | 1.3 in |
+| Red Left 4 | 12 | 4 of 4 in 12 | 12 | no (5 halves) | 11.9 to 12.0 s | 1.3 in |
 | Red Right 4 | 12 | 4 of 4 in 12 | 12 | no | 11.8 to 12.0 s | 1.2 in |
-| Blue Left 4 | 12 | 4 of 4 in 12 | 12 | no | 11.9 to 12.0 s | 1.3 in |
+| Blue Left 4 | 12 | 4 of 4 in 12 | 12 | no | 11.8 to 12.0 s | 1.3 in |
 | Blue Right 4 | 12 | 4 of 4 in 12 | 12 | no | 11.8 to 12.0 s | 1.2 in |
 | Red Left 5 | 12 | 5 of 5 in 12 | 12 | earned in 12 (6 halves, 2 goals) | 14.6 to 14.8 s | 1.5 in |
 | Red Right 5 | 12 | 5 of 5 in 11, 4 in 1 | 12 | earned in 11 | 14.6 to 14.8 s | 1.6 in |
-| Blue Left 5 | 12 | 5 of 5 in 11, 4 in 1 | 12 | earned in 11 | 14.6 to 14.7 s | 1.5 in |
-| Blue Right 5 | 12 | 5 of 5 in 11, 4 in 1 | 12 | earned in 11 | 14.5 to 14.8 s | 1.6 in |
+| Blue Left 5 | 12 | 5 of 5 in 11, 4 in 1 | 11; the opponent's colour in 1 | earned in 11 | 14.6 to 14.7 s | 2.0 in |
+| Blue Right 5 | 12 | 5 of 5 in 11, 4 in 1 | 12 | earned in 11 | 14.5 to 14.8 s | 1.8 in |
 | Red Solo AWP | 12 | 4 of 4 in 12 | both in 12 | earned in 12 (6 halves, 3 goals) | stopped by 13.3 s | 1.3 in |
-| Red Right AWP | 12 | 4 of 4 in 12 | both in 11, one in 1 | earned in 11 | stopped by 13.5 s | 1.5 in |
-| Blue Solo AWP | 12 | 4 of 4 in 12 | both in 12 | earned in 12 | stopped by 13.4 s | 1.6 in |
-| Blue Right AWP | 12 | 4 of 4 in 12 | both in 12 | earned in 12 | stopped by 13.4 s | 1.7 in |
-| Skills | 24 | 14 of 14 in 23, 13 in 1 | both red in 24 | score 148 in 23 | done 56.5 to 57.8 s into the 60 (58.9 in one run) | 1.7 to 2.2 in |
+| Red Right AWP | 12 | 4 of 4 in 12 | both in 12 | earned in 12 | stopped by 13.3 s | 1.5 in |
+| Blue Solo AWP | 12 | 4 of 4 in 12 | both in 12 | earned in 12 | stopped by 13.3 s | 1.6 in |
+| Blue Right AWP | 12 | 4 of 4 in 12 | both in 12 | earned in 12 | stopped by 13.3 s | 1.5 in |
+| Skills | 24 | 15 of 15 in 24 | both red in 24 | score 158 in 24 | last piece let go 59.0 to 59.8 s into the 60 | 1.8 to 2.4 in |
+
+These are with the rolling resistance above: every route was run again after it went in.
 
 - **The three "5" runs that ended with four pieces.** Two let the fifth go 1.2 and 1.6 in off the goal's centre
-  and it fell (the rocking above). In the third the clock left 3.1 s for a step that takes 3.1, and the route
-  left the fifth piece out. With the slower lift all 48 placed five.
+  and it fell (the rocking above; Red Right 5 seed 3, Blue Right 5 seed 7). The third, Blue Left 5 seed 11, is
+  worse: its run at the last wall stack started 2 in off, the robot pivoted on the bare Cup beside the stack
+  as it pushed in, came out 2.7 in nearer the wall than usual, and its flaps rolled its own toggle on to the
+  opponent's colour; the buzzer came with the fifth piece in the claw. (The same thing is known from a grab
+  that misses: "A wall stack with no grip is left alone", below. A grab that grips after pivoting is not
+  guarded against.) With the slower lift all 48 placed five.
 - **The "5" routes' fifth piece still goes on in the last half second**: 0.2 to 0.5 s before the buzzer. A real
   robot a quarter of a second slower ends with it in the claw and scores four. The "4" routes have 3 s to spare.
-- **Red Right AWP, 1 run in 12:** the last toggle rolled a third face, back to yellow (the hurried flip).
 - **Solo AWP's sixth step (the last wall stack) never starts**, as before: the Signature event's count (7
   halves) is not reached by this robot alone.
 - These are on this simulator's default settings. The app applies the values saved in
@@ -572,7 +587,7 @@ auton with `SIM3D_SKILLS=1`) gets the skills field and 60 s:
 
   | Load | What | For |
   |---|---|---|
-  | 1 | Cup + red/yellow pin | the top of the left red goal |
+  | 1 | Cup + red/yellow pin | the top of the left red goal (its sixth piece) |
   | 2 | a bare blue/yellow pin | the first pin in the bottom red goal |
   | 3, 4 | Cup + blue/yellow pin | the bottom red goal |
   | 5, 6 | Cup + red/yellow pin | the bottom red goal |
@@ -598,19 +613,29 @@ auton with `SIM3D_SKILLS=1`) gets the skills field and 60 s:
 
 1. Left toggle, preload on the left red goal.
 2. Wall stack by the red goal, onto the left red goal.
+2b. Wall stack by the left black goal, 51 in north, onto the left red goal: Solo AWP's run at that stack, from
+   the same place, and back. 4.1 s.
 3. Yellow Cup+Pin by the Midfield (the nearest: east past the goal's north side and straight at it), onto the
    left red goal from the east.
 4. Yellow Cup+Pin by the corner, in one straight line from 12 in east of the goal, onto the left red goal from
    the south.
-5. Match load 1 (Cup + pin), onto the left red goal: five high.
+5. Match load 1 (Cup + pin), onto the left red goal: six high, the top of the lift. The robot goes to the loader
+   tail first: straight back from the goal down to the loader's line, one turn to face the wall, and in
+   (`fetchMatchLoadTailFirst()`). It does the same for the next load.
 6. Match load 2 (a bare pin), into the bottom red goal.
 7. Match loads 3 to 6 (Cup + pin), onto the bottom red goal: five high. From the bottom goal the robot goes to
    the loader in one drive (a turn, then through a point 16.5 in out from the piece).
 7b. The wall stack by the bottom red goal, onto that goal: six high, let go 33.4 in up. It is Red Left 5's run at
    a wall stack, turned to the bottom wall and taken from the west: after match load 6 the robot reverses to
-   that run's start. Three things this step needed:
+   that run's start. Four things this step needed:
    - **It goes on last.** The grab knocks over the bare Cup beside the stack, which then lies loose. Taken as
      the goal's second piece, that Cup lay beside the goal for a later placement, 1 run in 12.
+   - **The run starts at least 15.4 in north of the stack.** The reverse off the goal is straight back along
+     the heading the robot sat at, so it ends 13.5 to 16.2 in north of the stack (wanted: 15.75; aiming the
+     reverse further north changed nothing). Started under 15.0 the run stalled on the bare Cup for up to 2 s,
+     4 runs in 4, and from 15.0 to 15.4 in 3 runs of 7, one of which then let the stack go 1.3 in off the goal.
+     So from under 15.4 the robot backs up along the heading it faces by then (`backUpStraight()`), to 15.8:
+     10 runs in 24 do, it costs them a quarter of a second, and none of the 24 stalled.
    - **The robot reverses 13 in west before it turns for the loader.** Turned on the spot at the goal, its back
      corner struck that Cup, which rolled across the field into the way to the centre goal, 1 run in 12.
    - **The sixth piece is set down 1.3 in further and held 0.16 s before the claw opens.** Let go as the others
@@ -619,74 +644,102 @@ auton with `SIM3D_SKILLS=1`) gets the skills field and 60 s:
 9. Bottom toggle. From the loader the robot drives there tail first round the north side of the bottom goal,
    between the two red goals: the strip by the bottom wall now has that loose Cup on it (ploughed along to the
    toggle, it held the robot 2.3 in off the wall, 1 run in 4). The last bend, south onto the toggle, is taken
-   slowly: faster, the wheels slid and the position went 4 to 8 in to one side. It backs on at the match
-   start's place, 4.86 in from the toggle's middle, presses for a quarter second so everything is still, rolls
-   the toggle twice with a pause between, and leaves as soon as it is over: nearer the middle, or flipped as it
-   arrived, the bar rolled on to a third face. The pin comes down to the tiles for the flip: the flaps share a
-   motor with the lift and are only parked while the lift is down.
+   slowly: faster, the wheels slid and the position went 4 to 8 in to one side. It backs on 0.4 in nearer the
+   toggle's middle than the match start's place (4.46 in from it, not 4.86): at the match start's place the
+   robot's side is flush with the toggle's mount, and backed on 0.77 in further out a flap jammed against it
+   and the toggle stayed yellow, 1 run in 24 (60 points). Since then the robot has been 4.1 to 5.3 in from the
+   middle and the toggle has turned red in every run that got to it, 95 of 95. It presses for a quarter second so everything is
+   still, rolls the toggle twice with a pause between, and leaves as soon as it is over: within 2 in of the
+   middle, or flipped as it arrived, the bar rolled on to a third face. The pin comes down to the tiles for
+   the flip: the flaps share a motor with the lift and are only parked while the lift is down.
 10. That pin into the centre goal, from the south-south-west.
-11. Round the centre goal's west and north sides to the yellow Cup+Pin behind the Midfield, onto the centre
-    goal; then the one by the far corner (the robot stops 16 in short of it and faces it again: sprinted
-    straight at, the claw's line passed 1.5 in beside it), onto the centre goal: three high. The run ends
-    there, in the Midfield.
+11. Round the centre goal's east side, between it and the red/blue Cup+Pin on the Midfield's east edge, to the
+    yellow Cup+Pin behind the Midfield, onto the centre goal from the north-east; then the one by the far
+    corner (the robot stops 16 in short of it and faces it again: sprinted straight at, the claw's line passed
+    1.5 in beside it), onto the centre goal: three high. The run ends there, in the Midfield. The last piece
+    is started with as little as 4.6 s left, which is what it takes (4.5 to 4.63 s): a tenth late, the robot
+    is at the goal with the piece still in the claw, inside the Midfield, and scores 148 as if it had not
+    gone.
 
 Each step from 6 on only starts if the clock leaves time for it and for ending in the Midfield.
 
-**Six high on the bottom goal, five on the left.** Fifteen pins would be 158. The left goal's sixth piece has to
-be a yellow Cup+Pin or a wall stack, because the seven match-load pins are all used (one on the left goal, five
-on the bottom goal, one under the centre stack) and a goal's first piece has to be a bare pin (<SC2>). The
-nearest one left is the wall stack by the left black goal, 51 in from the left red goal: about 5 s there and
-back, going by the other wall stacks (not run). The run ends with 2 to 3 s to spare. Each of the 14 pins costs 3 to 4.5 s (a match load 3.8 s, goal to
-goal), so there is no slower piece to swap it for: trading the centre goal's third piece for it scores the same
-148. The red/blue Cup+Pins on the Midfield's edges are no help on a red goal (a blue half scores nothing there,
-and their Cup hides a yellow one).
+**Six high on both red goals: where the time came from.** Fifteen pins is 158: six on each red goal, three on
+the centre goal, and the Midfield. The left goal's sixth piece cannot be a match load (the seven are all
+used: one on the left goal, five on the bottom goal, one under the centre stack) so it is the wall stack by
+the left black goal, 4.1 s there and back. With that added and nothing else changed, the route made its 15
+pins on a 64 s clock in 6 runs of 6 and finished 61.2 to 61.7 s in: 1.2 to 1.7 s too long. Three changes took
+2.2 s out:
 
-Two things that would change this, neither tried: the manual lets match loads be handed over "nested together"
+| Change | Was | Is | Saved |
+|---|---|---|---|
+| Left goal to the loader, twice | back off, turn, drive to a line-up point, stop, turn to the wall, in: 2.24 s | straight back, tail first, to the loader's line, one turn, in: 1.75 s | 0.5 s each |
+| Match load 7, from where the robot has reversed off the bottom goal | to the line-up point, stop, turn, in: 1.71 s | one drive through the run-up point: 1.24 s | 0.47 s |
+| Centre goal to its first yellow Cup+Pin | round the goal's west and north sides, 61 in | round its east side, 51 in | 0.44 s |
+
+Two things tried for more time made it worse and are not in: backing 1.5 in less off the loader at more power
+and 1.5 in less off the bottom goal. They saved 0.3 s, and the robot then met the bottom goal's tall stack
+askew: it shoved at that goal 12 times in 24 runs (2 without them) and twice came off it with a side caught,
+once pulling two pieces down (60 points that run).
+
+The last piece is let go 0.2 to 1.0 s before the buzzer. A real robot that is half a second slower over the 60
+ends with it in the claw at the centre goal and scores 148; one that is quicker has the time in hand. The
+red/blue Cup+Pins on the Midfield's edges are no help on a red goal (a blue half scores nothing there, and
+their Cup hides a yellow one).
+
+One thing that would change this, not tried: the manual lets match loads be handed over "nested together"
 (<SG11>), so if the claw can carry two nested Cup+Pins and the loader lifts clear of them, every second loader
-trip (3.8 s) goes; and a real robot quicker at the loader than this simulation has that time in hand.
+trip (3.8 s) goes.
 
 **Results, 24 runs (seeds 1 to 24), default settings:**
 
 | | |
 |---|---|
-| Pins on goals | 14 in 23 of 24 runs (5 on the left red goal, 6 on the bottom red goal, 3 on the centre goal); 13 in 1 run, the centre goal's third piece left out by the clock |
+| Pins on goals | 15 in 24 of 24 runs: 6 on the left red goal, 6 on the bottom red goal, 3 on the centre goal |
 | Both toggles red | 24 of 24 |
 | Robot in the Midfield at the end | 24 of 24 |
-| Finished | 56.5 to 57.8 s into the 60 s in 22 runs; 58.9 s in one; the 13-pin run stopped at 55.0 s |
-| Score (the manual's: only the halves that show) | 148 in 23 of 24: left goal 50, bottom goal 60, centre goal 30, Midfield 8 |
-| The 13-pin route before this | 128 (five high on each red goal, the match loads the other way up) |
-| Position error, worst moment of any run | 1.7 to 2.2 in |
+| Last piece let go | 59.0 to 59.8 s into the 60 s |
+| Score (the manual's: only the halves that show) | 158 in 24 of 24: left goal 60, bottom goal 60, centre goal 30, Midfield 8 |
+| The 14-pin route before this (left goal five high) | 148 in 23 of 24 |
+| Position error, worst moment of any run | 1.8 to 2.4 in |
 
-**The weak step is the run at the bottom goal's wall stack.** It starts where the reverse off the goal ends,
-and that varies by 1.5 in: in 3 runs of 24 it started 0.5 in or more nearer the wall than it should, the claw
-met the bare Cup beside the stack and the drive in stalled for 0.7 to 1.9 s before it gripped. Two of those runs
-still scored 148; in the third the clock then left 5.2 s for a step that needs 5.3, and the centre goal's
-third piece was left out (138).
+**What went wrong on the way to that, and is fixed** (each cost a run in the 24 of an earlier version):
+
+- The run at the bottom goal's wall stack starting too near the wall and stalling on the bare Cup beside it:
+  step 7b's back-up.
+- A flap jamming on the bottom toggle's mount: step 9's 0.4 in.
+- A Cup knocked over at the first wall stack rolling across the field into the robot's way: the rolling
+  resistance in the newest notes above.
+
+**What is left.** In the versions before the rolling resistance, seed 7 took the yellow Cup+Pin by the corner
+with the pin but not its Cup (the rollers pushed it 3.4 in before they had it) and let the bare pin go 3.4 in
+above the stack: 148. It did not happen in the final 24, but nothing was changed to prevent it. And the margin
+is time: see above.
 
 All seven match loads are used. Each step from 6 on is only started if the clock leaves time for it and for
 ending in the Midfield.
 
-The first visit to the loader comes to a line-up point 14 in out from the piece and turns there; an earlier
-version came to it 2 in nearer the wall, struck the wall in that turn and was shoved 2.5 in sideways:
-`LINE_UP_OVERRUN_IN` and the first visit's way in (`routes.cpp`) are what fixed it.
+Match load 1 used to be fetched by a line-up point 14 in out from the piece, with a turn there; an earlier
+version came to it 2 in nearer the wall, struck the wall in that turn and was shoved 2.5 in sideways. From the
+left goal the robot now reverses to that same point (an inch short: it runs on) and turns once.
 
 **How it differs from 66799T's run** (their step list is below):
 
 | | 66799T | This route | Why |
 |---|---|---|---|
-| Red goals | left 6 high, bottom 5 | left 5 high, bottom 6 | The sixth comes from the wall stack beside the bottom goal; one for the left goal is 51 in away |
+| Red goals | left 6 high, bottom 5 | both 6 high | The bottom goal's sixth is the wall stack beside it; the left goal's is the wall stack by the left black goal |
 | Centre goal | nothing | 3 high: match load 7, then the two yellow Cup+Pins from behind the Midfield | 30 points, with the robot ending in the Midfield |
-| Pins on goals | 11 | 14 | |
+| Pins on goals | 11 | 15 | |
 | Match loads | Cup + pin first, any way up | the order and way up in the table above | Only the halves that show score: gray half up, every half that shows is yellow |
-| Order of the field pieces | Midfield, corner, load, wall stack, load | wall stack, Midfield, corner, load | The wall stack goes on while the goal is low (Red Left 5's start); then the nearest piece first |
+| Order of the field pieces | Midfield, corner, load, wall stack, load | wall stack, second wall stack, Midfield, corner, load | The wall stacks go on while the goal is low (Red Left 5's start, Solo AWP's second stack); then the nearest piece first |
 | Bottom toggle | left neutral | flipped to red | With it neutral the yellow halves on the bottom goal score nothing |
-| Score by the manual's rule (halves that show) | not known: it depends on which way up their loads went in | 148 | |
+| Score by the manual's rule (halves that show) | not known: it depends on which way up their loads went in | 158 | |
 
 **Estimates in it. Check each on the field before trusting the route:**
 
 | Estimate | Value | Where | Check |
 |---|---|---|---|
 | Where a match load stands when it is handed over | (-68.22, -58.76), the middle of the raised loader's tube | `LOADER_PIECE` in `auton.hpp`, `LOADER_SPOT_*` in `engine3d.cpp` | raise the loader on a load and measure from the two walls |
+| How easily a piece on its side rolls | rolling resistance 0.02 | `SIM3D_ROLL_RESISTANCE` (`sim3d/settings.json`, `stepRolling()` in `engine3d.cpp`) | roll a Cup on a tile at walking pace: at 0.02 it stops from 9 in/s in about a foot |
 | How far the loader is raised | 8 in | `LOADER_RAISE_IN` in `engine3d.cpp` | a ruler: it has to clear the claw and the top of a Cup+Pin, 9.9 in |
 | Time for the team member to bring the next load | 1.5 s | `LOADER_WAIT_MS` | a stopwatch (66799T's loads were always there when the robot came back) |
 | The Midfield | the square inside the four red/blue Cup+Pins, 23.55 in each way | `MIDFIELD_HALF` | the manual's field drawing |

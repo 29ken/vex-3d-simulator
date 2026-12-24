@@ -1438,10 +1438,40 @@ void stepSensors() {
   }
 }
 
+// Rolling resistance for a piece lying on the tiles. MuJoCo's contacts here are 3-D (sliding friction only), so
+// nothing slowed a piece rolling on its side: a bare Cup knocked over at a wall stack rolled 45 in across the
+// field in 10 s and lay in the robot's way 40 s later (Skills, seed 18). A 6-D contact on the tiles would do
+// it, but with 91 pieces on them that overflows the solver's memory. So: a torque against the piece's rolling
+// (the horizontal part of its spin), SIM3D_ROLL_RESISTANCE times its radius times its weight, and never more
+// than stops it within the step. ESTIMATE 0.02, hard plastic on foam: a Cup rolling at 9 in/s stops in about a
+// foot. Only pieces lying down and low: one standing, held or on a goal is left alone.
+double roll_resistance = 0.02;
+void stepRolling() {
+  const double dt = m->opt.timestep, g = -m->opt.gravity[2];
+  for (const Piece& p : pieces) {
+    int dof = m->jnt_dofadr[m->body_jntadr[p.body]];
+    mjtNum* f = d->qfrc_applied + dof + 3;   // a free body's turning: in its own frame
+    if (f[0] != 0 || f[1] != 0 || f[2] != 0) f[0] = f[1] = f[2] = 0;
+    if (roll_resistance <= 0 || d->body_awake[p.body] != mjS_AWAKE) continue;
+    const mjtNum* R = d->xmat + 9 * p.body;
+    if (std::fabs(R[8]) > 0.7 || d->xipos[3 * p.body + 2] > p.radius + 0.5) continue;  // standing, or off the tiles
+    const mjtNum* wl = d->qvel + dof + 3;
+    double w[3];
+    for (int i = 0; i < 3; i++) w[i] = R[3 * i] * wl[0] + R[3 * i + 1] * wl[1] + R[3 * i + 2] * wl[2];
+    double wh = std::hypot(w[0], w[1]);
+    if (wh < 0.05) continue;
+    double mass = m->body_mass[p.body];
+    double torque = std::min(roll_resistance * p.radius * mass * g, mass * p.radius * p.radius * wh / dt);
+    double tw[3] = {-torque * w[0] / wh, -torque * w[1] / wh, 0};
+    for (int i = 0; i < 3; i++) f[i] = R[i] * tw[0] + R[3 + i] * tw[1] + R[6 + i] * tw[2];
+  }
+}
+
 void physicsStep() {
   const double dt = m->opt.timestep;
   omni_geoms.clear();
   omni_load = 0;
+  stepRolling();
   if (any_robot) stepDriveAny(dt); else stepDrive(dt);
   stepSide();
   stepMechanisms();
@@ -1832,6 +1862,7 @@ void changeModel() {
     for (int g = 0; g < m->ngeom; g++) if (which(g)) m->geom_friction[3 * g] = setting(name, m->geom_friction[3 * g]);
   };
   friction("SIM3D_PIECE_FRICTION", [&](int g) { return kindOf(m->geom_bodyid[g]) != 0; });
+  roll_resistance = setting("SIM3D_ROLL_RESISTANCE", 0.02);
   // The field's walls (field.xml's "wall*" boxes; aluminium rails and polycarbonate panels)
   friction("SIM3D_WALL_FRICTION", [&](int g) { const char* n = mj_id2name(m, mjOBJ_GEOM, g); return n && std::strncmp(n, "wall", 4) == 0; });
   friction("SIM3D_TILE_FRICTION", [&](int g) { const char* n = mj_id2name(m, mjOBJ_GEOM, g); return n && std::strcmp(n, "tiles") == 0; });
