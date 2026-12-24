@@ -286,14 +286,62 @@ bool intakeTest() {
   double at[3];
   toRobot(d->xpos + 3 * pieces[cup].body, at);
   bool kept = claw.held >= 0 && at[2] > 5;
+  // The drop: each piece's sideways move from where it was as the claw began to open, to where it lands
+  int pin = -1;
+  for (size_t i = 0; i < pieces.size(); i++) if (pieces[i].name == INTAKE_PIN) pin = (int)i;
+  double start_xy[2][2], most_side[2] = {0, 0};
+  for (int k = 0; k < 2; k++) {
+    int b = pieces[k ? pin : cup].body;
+    start_xy[k][0] = d->xpos[3 * b];
+    start_xy[k][1] = d->xpos[3 * b + 1];
+  }
   volts(CLAW, -12);
   double opened = -1;
   t = now_ms;
   while (now_ms - t < 800) {
-    wait(10);
+    wait(envOr("MECHTEST_STEP_MS", 10));
     if (opened < 0 && claw.held < 0) opened = now_ms - t;
+    for (int k = 0; k < 2; k++) {
+      int b = pieces[k ? pin : cup].body;
+      most_side[k] = std::max(most_side[k], std::hypot(d->xpos[3 * b] - start_xy[k][0], d->xpos[3 * b + 1] - start_xy[k][1]));
+    }
+    if (std::getenv("MECHTEST_EVERY")) {
+      line("");
+      for (int k = 0; k < 2; k++) {
+        int b = pieces[k ? pin : cup].body;
+        mjtNum v[6];
+        mj_objectVelocity(m, d, mjOBJ_BODY, b, v, 0);
+        std::printf("      %s tilted %.1f deg, spinning %.1f rad/s, moving %.1f %.1f %.1f in/s\n", k ? "pin" : "cup",
+                    std::acos(std::clamp(d->xmat[9 * b + 8], -1.0, 1.0)) * 180 / PI, std::hypot(v[0], v[1]), v[3], v[4], v[5]);
+      }
+      for (int c = 0; c < d->ncon; c++) {  // what the dropped pieces touch
+        int g0 = d->contact[c].geom[0], g1 = d->contact[c].geom[1];
+        int b0 = m->geom_bodyid[g0], b1 = m->geom_bodyid[g1];
+        for (int k = 0; k < 2; k++) {
+          int b = pieces[k ? pin : cup].body;
+          if (b0 != b && b1 != b) continue;
+          int other = b0 == b ? g1 : g0;
+          const char* gn = mj_id2name(m, mjOBJ_GEOM, other);
+          std::printf("      %s touches %s (body %s) at z %.2f\n", k ? "pin" : "cup", gn ? gn : "?", mj_id2name(m, mjOBJ_BODY, m->geom_bodyid[other]),
+                      d->contact[c].pos[2]);
+          if (gn && std::strncmp(gn, "roller", 6) == 0) {
+            double cp[3], gp[3], bp[3];
+            toRobot(d->contact[c].pos, cp);
+            toRobot(d->geom_xpos + 3 * other, gp);
+            toRobot(d->xpos + 3 * b, bp);
+            int bj = m->body_jntadr[m->geom_bodyid[other]];
+            std::printf("        in the robot's frame: contact %.2f %.2f %.2f, wheel slice centre %.2f %.2f %.2f (pushed %.2f %.2f), %s centre %.2f %.2f %.2f, depth %.3f\n",
+                        cp[0], cp[1], cp[2], gp[0], gp[1], gp[2], d->qpos[m->jnt_qposadr[bj]], d->qpos[m->jnt_qposadr[bj + 1]], k ? "pin" : "cup", bp[0], bp[1], bp[2], d->contact[c].dist);
+          }
+        }
+      }
+    }
   }
   line("opened");
+  double tilt[2];
+  for (int k = 0; k < 2; k++) tilt[k] = std::acos(std::clamp(d->xmat[9 * pieces[k ? pin : cup].body + 8], -1.0, 1.0)) * 180 / PI;
+  std::printf("  the drop: cup moved %.2f in sideways at most, pin %.2f in; landed tilted cup %.0f deg, pin %.0f deg\n",
+              most_side[0], most_side[1], tilt[0], tilt[1]);
   toRobot(d->xpos + 3 * pieces[cup].body, at);
   bool let_go = claw.held < 0 && at[2] < 5;
   flushEvents();

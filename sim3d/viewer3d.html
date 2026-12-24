@@ -9,13 +9,13 @@
 <style>
   :root {
     --bg: #f5f6f8; --panel: #ffffff; --text: #1c2230; --muted: #5f6878; --line: #d8dde6; --tile: #e8ebf0;
-    --true: #1f6feb; --belief: #d9480f; --good: #2b8a3e; --warn: #c92a2a;
+    --true: #1f6feb; --belief: #d9480f; --plan: #2f9e44; --good: #2b8a3e; --warn: #c92a2a;
     --scene: #dfe3ea; --floor: #c9ced8; --floor-line: #b3bac6; --ground: #c4c8cf;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #11141a; --panel: #1a1f28; --text: #e5e8ee; --muted: #98a1b0; --line: #2b3240; --tile: #1f252f;
-      --true: #5ea8ff; --belief: #ff8a4c; --good: #63d47a; --warn: #ff6b6b;
+      --true: #5ea8ff; --belief: #ff8a4c; --plan: #69db7c; --good: #63d47a; --warn: #ff6b6b;
       --scene: #151920; --floor: #2a303b; --floor-line: #3a4250; --ground: #20252e;
     }
   }
@@ -44,6 +44,8 @@
   .note { color: var(--muted); font-size: 12px; }
   .empty { padding: 40px 16px; text-align: center; color: var(--muted); }
   .swatch { width: 22px; height: 0; border-top: 3px solid; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .swatch.dotted { border-top-style: dotted; }
+  .hint label { cursor: pointer; }
   .chip { width: 10px; height: 10px; border-radius: 2px; display: inline-block; vertical-align: -1px; margin-right: 5px; border: 1px solid var(--line); }
 </style>
 </head>
@@ -69,7 +71,8 @@ const SIM = /*SIM3D_DATA*/null;
     <div class="hint">
       <span>Drag to turn · scroll to zoom · shift-drag or right-drag to move</span>
       <span>Camera: <select id="camera" aria-label="Camera"><option value="follow">Follow the robot</option><option value="top">From above</option><option value="free">Free</option></select></span>
-      <span><i class="swatch" style="border-color:var(--true)"></i>where it went <span id="belief-key"><i class="swatch" style="border-color:var(--belief);margin-left:8px"></i>where RW thought</span></span>
+      <span><span id="plan-key"><i class="swatch" style="border-color:var(--plan)"></i>the route as planned </span><i class="swatch dotted" style="border-color:var(--true);margin-left:8px"></i>where it really went <label id="belief-key"><input type="checkbox" id="show-belief" style="margin-left:8px"> <i class="swatch" style="border-color:var(--belief)"></i>where RW thought</label></span>
+      <span id="beam-key" hidden><label><input type="checkbox" id="show-beams" checked> distance beams:</label> <i class="swatch" style="border-color:#12b886"></i>the MCL used it <i class="swatch" style="border-color:#e64980"></i>moved the position <i class="swatch" style="border-color:#f08c00"></i>something in the way <i class="swatch" style="border-color:#868e96"></i>too steep to the wall <i class="swatch" style="border-color:#ced4da"></i>out of range or turning fast</span>
       <span id="robot-note"></span>
     </div>
   </section>
@@ -102,12 +105,19 @@ const SIM = /*SIM3D_DATA*/null;
   }
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
   const S = SIM.samples;
-  // Sample: [t, x, y, z, qw, qx, qy, qz, lift, open, held, bx, by, bh, moving, mcl, mx, my, moved, mech, ch, mov]
+  // Sample: [t, x, y, z, qw, qx, qy, qz, lift, open, held, bx, by, bh, moving, mcl, mx, my, moved, mech, ch, mov, beams]
+  // (beams: each distance sensor [lens x, y, z, ray x, y, z, inches (0 = nothing in range), the MCL's verdict, the
+  // cone's middle x, y]: the ray is the one in the cone that found the nearest thing)
   // (mech: 7 numbers per SIM.mech body, its pose against its CAD pose in the robot's frame [x, y, z, qw, qx, qy, qz];
   // ch: SIM.channels' angles in radians; moved / mov: [index, x, y, z, qw, qx, qy, qz] of pieces / SIM.movable parts
   // that moved, all of them in the first sample)
   // Times are the program's clock, as in the route's own log: the auton starts at SIM.autonStart, after initialize()
-  document.getElementById('title').textContent = SIM.name + ' · auton ' + (S[S.length - 1][0] - SIM.autonStart).toFixed(2) + ' s (' + SIM.reason + ') · times from the program\'s start, as in its log';
+  // The clock and the events show the auton's own time: 0 as it starts, 15.00 at a match auton's buzzer. A run that
+  // reached its time limit has up to a second more of samples (SIM.periodEnd on): the motors are off and the pieces
+  // are settling, and the clock stays at the buzzer.
+  const T0 = SIM.autonStart || 0, T_END = SIM.periodEnd != null ? SIM.periodEnd : S[S.length - 1][0];
+  const autonTime = t => Math.max(0, Math.min(t, T_END) - T0);
+  document.getElementById('title').textContent = SIM.name + ' · auton ' + autonTime(T_END).toFixed(2) + ' s (' + SIM.reason + ') · times are the auton\'s own (its log\'s, from the program\'s start, are ' + T0.toFixed(2) + ' s more)';
 
   // ---- Scene: field coordinates (x right, y up the field, z up), inches ----
   const canvas = document.getElementById('view');
@@ -414,6 +424,10 @@ const SIM = /*SIM3D_DATA*/null;
         }
         continue;
       }
+      // A raised loader (a Skills run's): its tube and collars are drawn that much higher; the bracket stays
+      if (/^loader/.test(g.look || '') && g.at[0] === 'fixed' && !g.places)
+        for (const [lx, ly, up] of SIM.raisedLoaders || [])
+          for (let i = 0; i < P.length; i += 3) if (Math.abs(P[i] - lx) < 5 && Math.abs(P[i + 1] - ly) < 4) P[i + 2] += up;
       const geometry = creasedGeometry(P, new Uint32Array(buf, g.idx, g.ni), null);
       if (g.at[0] === 'half') {
         for (const p of pieces) {
@@ -499,22 +513,89 @@ const SIM = /*SIM3D_DATA*/null;
               : 'This browser can\'t unpack the robot\'s CAD drawing: boxes instead');
   }
 
-  // Paths on the floor: where it went, where RW thought
-  function pathLine(xi, yi, colour) {
-    const pts = new Float32Array(S.length * 3);
-    S.forEach((s, k) => { pts[3 * k] = s[xi]; pts[3 * k + 1] = s[yi]; pts[3 * k + 2] = 0.05; });
+  // Paths on the floor. The route as planned (solid, all of it from the start: sim/plan.h), where the robot really
+  // went (dotted, up to now), and where RW thought it was (only when its box is ticked)
+  function pathLine(xs, ys, z, material) {
+    const pts = new Float32Array(xs.length * 3);
+    xs.forEach((x, k) => { pts[3 * k] = x; pts[3 * k + 1] = ys[k]; pts[3 * k + 2] = z; });
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pts, 3));
-    const line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: colour }));
+    const line = new THREE.Line(g, material);
     scene.add(line);
     return line;
   }
-  const truePath = pathLine(1, 2, css('--true')), beliefPath = pathLine(11, 12, css('--belief'));
+  const plan = SIM.plan || [];
+  if (plan.length > 1) {
+    pathLine(plan.map(p => p[1]), plan.map(p => p[2]), 0.05, new THREE.LineBasicMaterial({ color: css('--plan') }));
+    const corners = new THREE.BufferGeometry();
+    corners.setAttribute('position', new THREE.Float32BufferAttribute(plan.flatMap(p => [p[1], p[2], 0.05]), 3));
+    scene.add(new THREE.Points(corners, new THREE.PointsMaterial({ color: css('--plan'), size: 4, sizeAttenuation: false })));
+  } else {
+    document.getElementById('plan-key').hidden = true;
+  }
+  const truePath = pathLine(S.map(s => s[1]), S.map(s => s[2]), 0.07,
+                            new THREE.LineDashedMaterial({ color: css('--true'), dashSize: 0.5, gapSize: 0.5 }));
+  truePath.computeLineDistances();
+  const beliefPath = pathLine(S.map(s => s[11]), S.map(s => s[12]), 0.06, new THREE.LineBasicMaterial({ color: css('--belief') }));
   const ghost = new THREE.Mesh(new THREE.BoxGeometry(12.28, 14.78, 0.1), new THREE.MeshBasicMaterial({ color: css('--belief'), transparent: true, opacity: 0.35, depthWrite: false }));
   scene.add(ghost);
-  if (SIM.believes === false) {
-    beliefPath.visible = ghost.visible = false;
-    document.getElementById('belief-key').hidden = true;
+  const showBelief = document.getElementById('show-belief');
+  const beliefShown = () => { beliefPath.visible = ghost.visible = SIM.believes !== false && showBelief.checked; };
+  showBelief.addEventListener('change', () => { beliefShown(); draw(); });
+  beliefShown();
+  if (SIM.believes === false) document.getElementById('belief-key').hidden = true;
+
+  // The distance sensors' beams: from the lens along the ray that found the nearest thing, to it, coloured by what
+  // the MCL did with the reading, and the cone's two edges faint (SIM.beamHalf either side of its middle)
+  const BEAM_COLOURS = { 0: '#adb5bd', 1: '#12b886', 2: '#e64980', 3: '#868e96', 4: '#f08c00', 5: '#ced4da' };
+  const BEAM_SAYS = { 0: 'not read by the MCL', 1: 'used', 2: 'moved the position', 3: 'too steep to the wall', 4: 'something in the way', 5: 'out of range or turning fast' };
+  const beamCount = Math.max(0, ...S.map(s => (s[22] || []).length));
+  const beamGeo = new THREE.BufferGeometry();
+  beamGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(beamCount * 6 * 3), 3));
+  beamGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(beamCount * 6 * 3), 3));
+  const beamLines = new THREE.LineSegments(beamGeo, new THREE.LineBasicMaterial({ vertexColors: true }));
+  const hitGeo = new THREE.BufferGeometry();
+  hitGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(beamCount * 3), 3));
+  hitGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(beamCount * 3), 3));
+  const beamHits = new THREE.Points(hitGeo, new THREE.PointsMaterial({ vertexColors: true, size: 7, sizeAttenuation: false }));
+  beamLines.frustumCulled = beamHits.frustumCulled = false;
+  scene.add(beamLines, beamHits);
+  const showBeams = document.getElementById('show-beams');
+  if (beamCount) document.getElementById('beam-key').hidden = false;
+  showBeams.addEventListener('change', () => draw());
+  const sceneColour = new THREE.Color(css('--scene')), beamColour = new THREE.Color();
+  function drawBeams(s) {
+    const beams = s[22] || [], P = beamGeo.attributes.position.array, C = beamGeo.attributes.color.array;
+    const HP = hitGeo.attributes.position.array, HC = hitGeo.attributes.color.array;
+    const half = (SIM.beamHalf || 0) * Math.PI / 180;
+    P.fill(0); HP.fill(0);
+    beams.forEach((b, i) => {
+      const [sx, sy, sz, rx, ry, rz, inches, verdict, cx, cy] = b;
+      const reach = inches > 0 ? inches : 8;  // nothing in range: a short stub
+      const ends = [[rx * reach, ry * reach, rz * reach]];
+      const ca = Math.atan2(cx || rx, cy || ry);  // the cone's middle, compass-wise
+      for (const side of [-1, 1]) ends.push([Math.sin(ca + side * half) * reach, Math.cos(ca + side * half) * reach, 0]);
+      ends.forEach((e, j) => {
+        beamColour.set(BEAM_COLOURS[inches > 0 ? verdict : 5] || BEAM_COLOURS[0]);
+        if (j) beamColour.lerp(sceneColour, 0.65);
+        const o = (i * 6 + j * 2) * 3;
+        P.set([sx, sy, sz, sx + e[0], sy + e[1], sz + e[2]], o);
+        C.set([beamColour.r, beamColour.g, beamColour.b, beamColour.r, beamColour.g, beamColour.b], o);
+      });
+      if (inches > 0) {
+        beamColour.set(BEAM_COLOURS[verdict] || BEAM_COLOURS[0]);
+        HP.set([sx + rx * inches, sy + ry * inches, sz + rz * inches], i * 3);
+        HC.set([beamColour.r, beamColour.g, beamColour.b], i * 3);
+      }
+    });
+    beamGeo.attributes.position.needsUpdate = beamGeo.attributes.color.needsUpdate = true;
+    hitGeo.attributes.position.needsUpdate = hitGeo.attributes.color.needsUpdate = true;
+    beamLines.visible = beamHits.visible = showBeams.checked;
+  }
+  // Which side of the robot a beam looks out of, from its cone's middle and the robot's heading
+  function beamSide(b, h) {
+    const a = ((Math.atan2(b[8], b[9]) * 180 / Math.PI - h) % 360 + 360) % 360;
+    return a < 45 || a >= 315 ? 'Front' : a < 135 ? 'Right' : a < 225 ? 'Back' : 'Left';
   }
 
   // Solid blocks put on the field (sim3d/tools/field.py)
@@ -564,7 +645,7 @@ const SIM = /*SIM3D_DATA*/null;
   if (!events.length) eventList.innerHTML = '<span class="note">The claw took nothing and the toggle wasn\'t flipped.</span>';
   const eventButtons = events.map(ev => {
     const b = document.createElement('button');
-    b.textContent = ev.text.trim();
+    b.textContent = ev.text.trim().replace(/^[\d.]+(?= s)/, t => autonTime(parseFloat(t)).toFixed(2));
     if (/NOT at the toggle|too low|not over a goal/.test(ev.text)) b.classList.add('warn');
     b.addEventListener('click', () => { if (isFinite(ev.t)) { k = indexAt(ev.t); playTime = S[k][0]; draw(); } });
     eventList.appendChild(b);
@@ -636,6 +717,7 @@ const SIM = /*SIM3D_DATA*/null;
     }
     truePath.geometry.setDrawRange(0, k + 1);
     beliefPath.geometry.setDrawRange(0, k + 1);
+    drawBeams(s);
     ghost.position.set(s[11], s[12], 0.08);
     ghost.rotation.z = -s[13] * Math.PI / 180;
     if (cameraSelect.value === 'follow') view.target.set(s[1], s[2], 4);
@@ -652,7 +734,7 @@ const SIM = /*SIM3D_DATA*/null;
     renderer.render(scene, camera);
 
     slider.value = k;
-    clock.textContent = fmt(s[0]) + ' / ' + fmt(S[S.length - 1][0]) + ' s';
+    clock.textContent = fmt(autonTime(s[0])) + ' / ' + fmt(autonTime(T_END)) + ' s' + (s[0] > T_END + 1e-6 ? ' · buzzer: motors off' : '');
     const err = Math.hypot(s[11] - s[1], s[12] - s[2]);
     const held = s[10] >= 0 ? SIM.pieces[s[10]] : null;
     // The claw arms' opening (each arm's turn from the CAD pose, + = open: arm_l about +z, arm_r about -z) and the
@@ -695,6 +777,11 @@ const SIM = /*SIM3D_DATA*/null;
         if (t.end.touched) extra += ', the robot is touching it';
       }
       rows += '<span class="k">Toggle ' + t.wall + '</span><span><i class="chip" style="background:' + hexColour(colour) + '"></i>' + colour + ' on top' + extra + '</span>';
+    }
+    for (const b of s[22] || []) {
+      const says = b[6] > 0 ? BEAM_SAYS[b[7]] : 'nothing in range';
+      rows += '<span class="k">' + beamSide(b, heading(s.slice(4, 8))) + ' sensor</span><span><i class="chip" style="background:' +
+        (BEAM_COLOURS[b[6] > 0 ? b[7] : 5]) + '"></i>' + (b[6] > 0 ? fmt(b[6]) + ' in · ' : '') + says + '</span>';
     }
     document.getElementById('now').innerHTML = rows;
     events.forEach((ev, i) => eventButtons[i].classList.toggle('past', ev.t <= s[0]));

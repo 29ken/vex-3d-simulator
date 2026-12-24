@@ -20,6 +20,7 @@
       solref="0.004 1" priority="1" rgba=".36 .39 .44 1"/></default>
   </default>
   <asset>
+    <mesh name="goal_base_round" file="goal_base_round.stl"/>
     <mesh name="goal_top_00" file="goal_top_00.stl"/>
     <mesh name="goal_top_01" file="goal_top_01.stl"/>
     <mesh name="goal_top_02" file="goal_top_02.stl"/>
@@ -295,30 +296,31 @@
       <geom class="field" mesh="goal_top_119" pos="-1.46791e-28 -5.51692e-44 5.52168" quat="0.707107 0.707107 -0 -0"/>
     </body>
     <body name="goal_top_1">
-      <geom class="field" mesh="goal_top_00" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_01" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_02" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_03" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_04" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_05" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_06" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_07" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_08" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_09" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_10" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_11" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_12" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_13" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_14" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_15" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_16" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_17" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_18" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_19" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_20" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_21" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_22" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_23" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_base_1" class="field" mesh="goal_base_round" contype="256" conaffinity="0" pos="23.5456 47.0912 0.00200033"/>
+      <geom name="goal_top_1_rim_00" class="field" mesh="goal_top_00" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_01" class="field" mesh="goal_top_01" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_02" class="field" mesh="goal_top_02" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_03" class="field" mesh="goal_top_03" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_04" class="field" mesh="goal_top_04" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_05" class="field" mesh="goal_top_05" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_06" class="field" mesh="goal_top_06" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_07" class="field" mesh="goal_top_07" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_08" class="field" mesh="goal_top_08" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_09" class="field" mesh="goal_top_09" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_10" class="field" mesh="goal_top_10" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_11" class="field" mesh="goal_top_11" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_12" class="field" mesh="goal_top_12" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_13" class="field" mesh="goal_top_13" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_14" class="field" mesh="goal_top_14" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_15" class="field" mesh="goal_top_15" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_16" class="field" mesh="goal_top_16" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_17" class="field" mesh="goal_top_17" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_18" class="field" mesh="goal_top_18" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_19" class="field" mesh="goal_top_19" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_20" class="field" mesh="goal_top_20" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_21" class="field" mesh="goal_top_21" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_22" class="field" mesh="goal_top_22" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_1_rim_23" class="field" mesh="goal_top_23" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
       <geom class="field" mesh="goal_top_24" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
       <geom class="field" mesh="goal_top_25" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
       <geom class="field" mesh="goal_top_26" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
@@ -417,30 +419,31 @@
       <geom class="field" mesh="goal_top_119" pos="23.5456 47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
     </body>
     <body name="goal_top_2">
-      <geom class="field" mesh="goal_top_00" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_01" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_02" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_03" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_04" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_05" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_06" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_07" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_08" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_09" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_10" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_11" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_12" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_13" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_14" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_15" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_16" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_17" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_18" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_19" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_20" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_21" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_22" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_23" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_base_2" class="field" mesh="goal_base_round" contype="256" conaffinity="0" pos="47.0912 23.5456 0.00200033"/>
+      <geom name="goal_top_2_rim_00" class="field" mesh="goal_top_00" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_01" class="field" mesh="goal_top_01" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_02" class="field" mesh="goal_top_02" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_03" class="field" mesh="goal_top_03" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_04" class="field" mesh="goal_top_04" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_05" class="field" mesh="goal_top_05" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_06" class="field" mesh="goal_top_06" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_07" class="field" mesh="goal_top_07" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_08" class="field" mesh="goal_top_08" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_09" class="field" mesh="goal_top_09" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_10" class="field" mesh="goal_top_10" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_11" class="field" mesh="goal_top_11" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_12" class="field" mesh="goal_top_12" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_13" class="field" mesh="goal_top_13" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_14" class="field" mesh="goal_top_14" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_15" class="field" mesh="goal_top_15" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_16" class="field" mesh="goal_top_16" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_17" class="field" mesh="goal_top_17" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_18" class="field" mesh="goal_top_18" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_19" class="field" mesh="goal_top_19" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_20" class="field" mesh="goal_top_20" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_21" class="field" mesh="goal_top_21" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_22" class="field" mesh="goal_top_22" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_2_rim_23" class="field" mesh="goal_top_23" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
       <geom class="field" mesh="goal_top_24" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
       <geom class="field" mesh="goal_top_25" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
       <geom class="field" mesh="goal_top_26" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
@@ -539,30 +542,31 @@
       <geom class="field" mesh="goal_top_119" pos="47.0912 23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
     </body>
     <body name="goal_top_3">
-      <geom class="field" mesh="goal_top_00" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_01" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_02" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_03" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_04" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_05" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_06" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_07" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_08" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_09" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_10" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_11" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_12" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_13" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_14" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_15" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_16" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_17" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_18" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_19" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_20" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_21" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_22" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_23" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_base_3" class="field" mesh="goal_base_round" contype="256" conaffinity="0" pos="-23.5456 -47.0912 0.00200033"/>
+      <geom name="goal_top_3_rim_00" class="field" mesh="goal_top_00" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_01" class="field" mesh="goal_top_01" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_02" class="field" mesh="goal_top_02" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_03" class="field" mesh="goal_top_03" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_04" class="field" mesh="goal_top_04" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_05" class="field" mesh="goal_top_05" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_06" class="field" mesh="goal_top_06" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_07" class="field" mesh="goal_top_07" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_08" class="field" mesh="goal_top_08" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_09" class="field" mesh="goal_top_09" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_10" class="field" mesh="goal_top_10" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_11" class="field" mesh="goal_top_11" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_12" class="field" mesh="goal_top_12" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_13" class="field" mesh="goal_top_13" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_14" class="field" mesh="goal_top_14" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_15" class="field" mesh="goal_top_15" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_16" class="field" mesh="goal_top_16" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_17" class="field" mesh="goal_top_17" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_18" class="field" mesh="goal_top_18" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_19" class="field" mesh="goal_top_19" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_20" class="field" mesh="goal_top_20" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_21" class="field" mesh="goal_top_21" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_22" class="field" mesh="goal_top_22" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_3_rim_23" class="field" mesh="goal_top_23" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
       <geom class="field" mesh="goal_top_24" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
       <geom class="field" mesh="goal_top_25" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
       <geom class="field" mesh="goal_top_26" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
@@ -661,30 +665,31 @@
       <geom class="field" mesh="goal_top_119" pos="-23.5456 -47.0912 0.00200033" quat="0.707107 0.707107 -0 -0"/>
     </body>
     <body name="goal_top_4">
-      <geom class="field" mesh="goal_top_00" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_01" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_02" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_03" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_04" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_05" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_06" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_07" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_08" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_09" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_10" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_11" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_12" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_13" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_14" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_15" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_16" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_17" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_18" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_19" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_20" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_21" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_22" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
-      <geom class="field" mesh="goal_top_23" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_base_4" class="field" mesh="goal_base_round" contype="256" conaffinity="0" pos="-47.0912 -23.5456 0.00200033"/>
+      <geom name="goal_top_4_rim_00" class="field" mesh="goal_top_00" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_01" class="field" mesh="goal_top_01" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_02" class="field" mesh="goal_top_02" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_03" class="field" mesh="goal_top_03" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_04" class="field" mesh="goal_top_04" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_05" class="field" mesh="goal_top_05" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_06" class="field" mesh="goal_top_06" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_07" class="field" mesh="goal_top_07" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_08" class="field" mesh="goal_top_08" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_09" class="field" mesh="goal_top_09" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_10" class="field" mesh="goal_top_10" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_11" class="field" mesh="goal_top_11" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_12" class="field" mesh="goal_top_12" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_13" class="field" mesh="goal_top_13" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_14" class="field" mesh="goal_top_14" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_15" class="field" mesh="goal_top_15" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_16" class="field" mesh="goal_top_16" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_17" class="field" mesh="goal_top_17" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_18" class="field" mesh="goal_top_18" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_19" class="field" mesh="goal_top_19" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_20" class="field" mesh="goal_top_20" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_21" class="field" mesh="goal_top_21" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_22" class="field" mesh="goal_top_22" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
+      <geom name="goal_top_4_rim_23" class="field" mesh="goal_top_23" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
       <geom class="field" mesh="goal_top_24" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
       <geom class="field" mesh="goal_top_25" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>
       <geom class="field" mesh="goal_top_26" pos="-47.0912 -23.5456 0.00200033" quat="0.707107 0.707107 -0 -0"/>

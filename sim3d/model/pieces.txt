@@ -73,3 +73,17 @@ cup70 cup gray clear
 cup71 cup gray clear
 pin72 pin blue red
 preload pin yellow red
+cup_ml1 cup gray clear
+pin_ml1 pin red yellow
+cup_ml2 cup gray clear
+pin_ml2 pin red yellow
+cup_ml3 cup gray clear
+pin_ml3 pin red yellow
+cup_ml4 cup gray clear
+pin_ml4 pin blue yellow
+cup_ml5 cup gray clear
+pin_ml5 pin blue yellow
+cup_ml6 cup gray clear
+pin_ml6 pin blue yellow
+cup_ml7 cup gray clear
+pin_ml7 pin blue yellow

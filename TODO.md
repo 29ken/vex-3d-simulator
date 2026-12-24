@@ -189,6 +189,14 @@ picker.
       rollers take it? Does the cup beside it get in the way? A bare cup touches
       each wall stack on both sides; in the 3D simulator the closed rollers hit
       them and the stack is never taken with them there.
+- [ ] **Into a wall stack's swing:** the robot brakes to 12 in/s
+      (`WALL_SWING_ENTRY_IPS`, `src/auton/moves.cpp`) before swinging onto the
+      stack. If it still slides along the wall in the swing, lower it; if it
+      never does, raise it toward 20 to save time.
+- [ ] **Turning on a goal:** arriving at an angle, the robot can pivot on the
+      goal instead of sitting in its notch; then the log says "Goal seat: still
+      turning" and no reset is made. If the log says that while the claw is
+      really in the notch, raise `SEATED_STEADY_DEG` (1 degree in 50 ms).
 - [ ] **Pressing into a goal:** does the robot ride up on the goal's base (the
       front aligners clear it by nothing in the CAD)? In the 3D simulator it can,
       and then sits on it with its wheels spinning.
@@ -223,10 +231,31 @@ behind the robot, looking toward the claw.
 - [ ] **Scales:** set the tape distance with left/right, park one sensor's lens
       that far from a wall, square to it, and wait 2 s. Put its "x" number in
       `SCALE_RIGHT` / `SCALE_BACK` / `SCALE_LEFT` in `include/mcl.hpp`.
-- [ ] **Can they see the walls?** The walls are clear plastic at the sensors'
-      height. Try each sensor at 6, 12, 24 and 36 in, and at 0, 10 and 20 degrees
-      off square. If readings go wrong below 12 degrees, lower
-      `MAX_OFF_SQUARE_DEG` in `src/sub/mcl.cpp`.
+- [ ] **Can they see the walls, and at what angle? (the cone)** The MCL now
+      uses readings at any angle up to `MAX_INCIDENCE_DEG` (60) off square, and
+      takes a sensor to see a cone `BEAM_HALF_DEG` (14, a guess) either side of
+      where it points, reporting the nearest thing in it. Against a wall at an
+      angle that is the edge of the cone nearest square, not the middle. To
+      measure both: park one sensor's lens a known distance D from a wall,
+      square to it (tape, square to the wall), then turn the robot on the spot
+      by 0, 10, 20, 30, 40, 50 and 60 degrees (IMU) and write down the reading
+      at each. Do D = 12 and 24 in. While the cone's edge is still square or
+      past it (angle up to BEAM_HALF_DEG) the reading stays about D; past that
+      it is D / cos(angle - BEAM_HALF_DEG). Find the BEAM_HALF_DEG that fits
+      (the 3D simulator: `SIM3D_BEAM_HALF_DEG`) and put it in
+      `src/sub/mcl.cpp`, and `CONE_TAN` = tan of it. The angle where readings
+      jump about or go to 9999 is where the beam glances off: set
+      `MAX_INCIDENCE_DEG` 5 to 10 degrees under it. The walls are clear
+      plastic at the sensors' height, so this may well be lower than 60.
+- [ ] **Slip, driving normally:** run an auton with nothing in the way. The
+      MCL's line at the end says "the wheels slipped N in (M steps)". On clean
+      driving N should be under about 1 in; if it is more, the encoders and the
+      IMU disagree in ordinary turns: raise `SLIP_IGNORE_DEG` in
+      `src/sub/mcl.cpp` until it is. Then push the robot by hand against a wall
+      while it drives: N should grow.
+- [ ] **Goal seats:** in a run's log, each score says "Goal seat:" and either
+      resets the position or says why not ("still moving", "still turning",
+      "RW had the claw"). Check a few against where the robot really was.
 - [ ] **Where the sensors sit:** with the robot's back flat on a wall, "back"
       should read about 5.7 in; with a side flat on it, that side should read
       about 2.2 in. Off by an inch or more: measure that sensor and correct its

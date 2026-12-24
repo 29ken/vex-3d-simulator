@@ -46,6 +46,9 @@ namespace rwsim {
   // A wall stack the robot has taken (field inches): the distance sensors stop seeing it.
   void fieldPieceTaken(double x, double y);
   uint32_t distanceTimestamp(int32_t port);
+  // What the MCL did with a distance sensor's reading, for the replay: 1 used it, 2 moved the position by it, 3 too
+  // steep to the wall, 4 something in the way, 5 out of range or turning too fast
+  void mclReading(int32_t port, int what);
 
   // Competition
   bool competitionEnabled();

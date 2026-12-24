@@ -52,18 +52,18 @@
   <default>
     <default class="frame">
       <!-- ESTIMATE: metal and polycarbonate on the field's plastic -->
-      <geom type="mesh" contype="2" conaffinity="5" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom type="mesh" contype="2" conaffinity="261" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
     </default>
     <default class="roller">
       <!-- The claw's flex wheels, each cut into slices 0.125 in thick that squash on their own (the engine sets
            how much: WHEEL_STIFF in engine3d.cpp). ESTIMATE: friction 2, soft rubber on plastic -->
-      <geom type="cylinder" contype="2" conaffinity="5" group="2" friction="2" condim="3" priority="2" solref="0.004 1" rgba=".85 .85 .85 1"/>
+      <geom type="cylinder" contype="2" conaffinity="261" group="2" friction="2" condim="3" priority="2" solref="0.004 1" rgba=".85 .85 .85 1"/>
     </default>
     <default class="flap">
       <!-- The toggle's flaps and flappers. ESTIMATE: friction 1.0, rubber (notebook p.244) on plastic
            (this priority is above the toggles', so its solref is what a flap on a toggle uses: stiff, like theirs.
            With MuJoCo's default 0.02 a flap sank 0.3 in into the bar and stuck there) -->
-      <geom contype="2" conaffinity="5" group="2" friction="1.0" condim="3" priority="2" solref="0.004 1" rgba=".3 .3 .3 1"/>
+      <geom contype="2" conaffinity="261" group="2" friction="1.0" condim="3" priority="2" solref="0.004 1" rgba=".3 .3 .3 1"/>
     </default>
     <default class="wheel">
       <!-- Frictionless (condim 1, and priority 3, above the tiles' 2, so the tiles' friction isn't used) -->
@@ -204,14 +204,109 @@
       <geom name="ramp_plate" class="frame" type="mesh" mesh="robot_ramp_plate"/>
       <geom name="ramp_angle_l" class="frame" type="mesh" mesh="robot_ramp_angle_l"/>
       <geom name="ramp_angle_r" class="frame" type="mesh" mesh="robot_ramp_angle_r"/>
-      <geom name="aligner_r1" class="frame" type="mesh" mesh="robot_aligner_r1"/>
-      <geom name="aligner_r2" class="frame" type="mesh" mesh="robot_aligner_r2"/>
-      <geom name="aligner_l1" class="frame" type="mesh" mesh="robot_aligner_l1"/>
-      <geom name="aligner_l2" class="frame" type="mesh" mesh="robot_aligner_l2"/>
-      <geom name="aligner_l3" class="frame" type="mesh" mesh="robot_aligner_l3"/>
-      <geom name="aligner_l4" class="frame" type="mesh" mesh="robot_aligner_l4"/>
-      <geom name="aligner_r3" class="frame" type="mesh" mesh="robot_aligner_r3"/>
-      <geom name="aligner_r4" class="frame" type="mesh" mesh="robot_aligner_r4"/>
+      <geom name="aligner_r1" class="frame" type="mesh" contype="2" conaffinity="4" mesh="robot_aligner_r1"/>
+      <geom name="aligner_r2" class="frame" type="mesh" contype="2" conaffinity="4" mesh="robot_aligner_r2"/>
+      <geom name="aligner_l1" class="frame" type="mesh" contype="2" conaffinity="4" mesh="robot_aligner_l1"/>
+      <geom name="aligner_l2" class="frame" type="mesh" contype="2" conaffinity="4" mesh="robot_aligner_l2"/>
+      <geom name="aligner_l3" class="frame" type="mesh" contype="2" conaffinity="4" mesh="robot_aligner_l3"/>
+      <geom name="aligner_l4" class="frame" type="mesh" contype="2" conaffinity="4" mesh="robot_aligner_l4"/>
+      <geom name="aligner_r3" class="frame" type="mesh" contype="2" conaffinity="4" mesh="robot_aligner_r3"/>
+      <geom name="aligner_r4" class="frame" type="mesh" contype="2" conaffinity="4" mesh="robot_aligner_r4"/>
+      <!-- The goal aligner's edge as round beads (sim3d/tools/smooth-goal-contact.py): what meets a goal's base and the field -->
+      <geom name="aligner_bead_000" type="cylinder" size="0.250 0.0315" pos="-3.315 5.045 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_001" type="cylinder" size="0.250 0.0315" pos="-3.258 4.907 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_002" type="cylinder" size="0.250 0.0315" pos="-3.195 4.771 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_003" type="cylinder" size="0.250 0.0315" pos="-3.127 4.637 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_004" type="cylinder" size="0.250 0.0315" pos="-3.053 4.507 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_005" type="cylinder" size="0.250 0.0315" pos="-2.973 4.380 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_006" type="cylinder" size="0.250 0.0315" pos="-2.888 4.257 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_007" type="cylinder" size="0.250 0.0315" pos="-2.798 4.137 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_008" type="cylinder" size="0.250 0.0315" pos="-2.704 4.021 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_009" type="cylinder" size="0.250 0.0315" pos="-2.604 3.909 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_010" type="cylinder" size="0.250 0.0315" pos="-2.499 3.802 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_011" type="cylinder" size="0.250 0.0315" pos="-2.391 3.699 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_012" type="cylinder" size="0.250 0.0315" pos="-2.278 3.600 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_013" type="cylinder" size="0.250 0.0315" pos="-2.161 3.507 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_014" type="cylinder" size="0.250 0.0315" pos="-2.040 3.418 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_015" type="cylinder" size="0.250 0.0315" pos="-1.915 3.335 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_016" type="cylinder" size="0.250 0.0315" pos="-1.787 3.257 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_017" type="cylinder" size="0.250 0.0315" pos="-1.656 3.184 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_018" type="cylinder" size="0.250 0.0315" pos="-1.522 3.117 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_019" type="cylinder" size="0.250 0.0315" pos="-1.386 3.056 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_020" type="cylinder" size="0.250 0.0315" pos="-1.246 3.001 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_021" type="cylinder" size="0.250 0.0315" pos="-1.105 2.951 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_022" type="cylinder" size="0.250 0.0315" pos="-0.962 2.908 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_023" type="cylinder" size="0.250 0.0315" pos="-0.817 2.870 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_024" type="cylinder" size="0.250 0.0315" pos="-0.670 2.839 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_025" type="cylinder" size="0.250 0.0315" pos="-0.522 2.814 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_026" type="cylinder" size="0.250 0.0315" pos="-0.374 2.795 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_027" type="cylinder" size="0.250 0.0315" pos="-0.225 2.782 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_028" type="cylinder" size="0.250 0.0315" pos="-0.075 2.776 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_029" type="cylinder" size="0.250 0.0315" pos="0.075 2.776 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_030" type="cylinder" size="0.250 0.0315" pos="0.225 2.782 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_031" type="cylinder" size="0.250 0.0315" pos="0.374 2.795 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_032" type="cylinder" size="0.250 0.0315" pos="0.522 2.814 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_033" type="cylinder" size="0.250 0.0315" pos="0.670 2.839 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_034" type="cylinder" size="0.250 0.0315" pos="0.817 2.870 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_035" type="cylinder" size="0.250 0.0315" pos="0.962 2.908 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_036" type="cylinder" size="0.250 0.0315" pos="1.105 2.951 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_037" type="cylinder" size="0.250 0.0315" pos="1.246 3.001 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_038" type="cylinder" size="0.250 0.0315" pos="1.386 3.056 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_039" type="cylinder" size="0.250 0.0315" pos="1.522 3.117 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_040" type="cylinder" size="0.250 0.0315" pos="1.656 3.184 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_041" type="cylinder" size="0.250 0.0315" pos="1.787 3.257 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_042" type="cylinder" size="0.250 0.0315" pos="1.915 3.335 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_043" type="cylinder" size="0.250 0.0315" pos="2.040 3.418 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_044" type="cylinder" size="0.250 0.0315" pos="2.161 3.507 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_045" type="cylinder" size="0.250 0.0315" pos="2.278 3.600 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_046" type="cylinder" size="0.250 0.0315" pos="2.391 3.699 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_047" type="cylinder" size="0.250 0.0315" pos="2.499 3.802 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_048" type="cylinder" size="0.250 0.0315" pos="2.604 3.909 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_049" type="cylinder" size="0.250 0.0315" pos="2.704 4.021 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_050" type="cylinder" size="0.250 0.0315" pos="2.798 4.137 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_051" type="cylinder" size="0.250 0.0315" pos="2.888 4.257 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_052" type="cylinder" size="0.250 0.0315" pos="2.973 4.380 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_053" type="cylinder" size="0.250 0.0315" pos="3.053 4.507 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_054" type="cylinder" size="0.250 0.0315" pos="3.127 4.637 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_055" type="cylinder" size="0.250 0.0315" pos="3.195 4.771 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_056" type="cylinder" size="0.250 0.0315" pos="3.258 4.907 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_057" type="cylinder" size="0.250 0.0315" pos="3.315 5.045 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_058" type="cylinder" size="0.130 0.0315" pos="3.184 5.025 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_059" type="cylinder" size="0.130 0.0315" pos="3.303 5.116 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_060" type="cylinder" size="0.130 0.0315" pos="3.422 5.208 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_061" type="cylinder" size="0.130 0.0315" pos="3.541 5.299 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_062" type="cylinder" size="0.130 0.0315" pos="3.660 5.391 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_063" type="cylinder" size="0.130 0.0315" pos="3.779 5.482 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_064" type="cylinder" size="0.130 0.0315" pos="3.860 5.530 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_065" type="cylinder" size="0.130 0.0315" pos="3.870 5.350 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_066" type="cylinder" size="0.130 0.0315" pos="3.870 5.160 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_067" type="cylinder" size="0.130 0.0315" pos="3.870 4.970 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_068" type="cylinder" size="0.130 0.0315" pos="3.870 4.780 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_069" type="cylinder" size="0.130 0.0315" pos="3.870 4.590 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_070" type="cylinder" size="0.130 0.0315" pos="3.870 4.400 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_071" type="cylinder" size="0.130 0.0315" pos="3.870 4.210 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_072" type="cylinder" size="0.130 0.0315" pos="3.870 4.020 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_073" type="cylinder" size="0.130 0.0315" pos="3.870 3.830 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_074" type="cylinder" size="0.130 0.0315" pos="3.870 3.640 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_075" type="cylinder" size="0.130 0.0315" pos="3.870 3.450 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_076" type="cylinder" size="0.130 0.0315" pos="-3.184 5.025 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_077" type="cylinder" size="0.130 0.0315" pos="-3.303 5.116 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_078" type="cylinder" size="0.130 0.0315" pos="-3.422 5.208 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_079" type="cylinder" size="0.130 0.0315" pos="-3.541 5.299 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_080" type="cylinder" size="0.130 0.0315" pos="-3.660 5.391 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_081" type="cylinder" size="0.130 0.0315" pos="-3.779 5.482 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_082" type="cylinder" size="0.130 0.0315" pos="-3.860 5.530 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_083" type="cylinder" size="0.130 0.0315" pos="-3.870 5.350 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_084" type="cylinder" size="0.130 0.0315" pos="-3.870 5.160 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_085" type="cylinder" size="0.130 0.0315" pos="-3.870 4.970 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_086" type="cylinder" size="0.130 0.0315" pos="-3.870 4.780 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_087" type="cylinder" size="0.130 0.0315" pos="-3.870 4.590 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_088" type="cylinder" size="0.130 0.0315" pos="-3.870 4.400 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_089" type="cylinder" size="0.130 0.0315" pos="-3.870 4.210 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_090" type="cylinder" size="0.130 0.0315" pos="-3.870 4.020 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_091" type="cylinder" size="0.130 0.0315" pos="-3.870 3.830 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_092" type="cylinder" size="0.130 0.0315" pos="-3.870 3.640 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
+      <geom name="aligner_bead_093" type="cylinder" size="0.130 0.0315" pos="-3.870 3.450 0.4085" contype="512" conaffinity="257" group="2" friction="0.3" solref="0.004 1" rgba=".75 .1 .1 1"/>
       <geom name="bracing_standoff_r" class="frame" type="mesh" mesh="robot_bracing_standoff_r"/>
       <geom name="bracing_standoff_l" class="frame" type="mesh" mesh="robot_bracing_standoff_l"/>
       <geom name="bracing_channel1" class="frame" type="mesh" mesh="robot_bracing_channel1"/>
@@ -277,12 +372,12 @@
       </body>
 
       <!-- The cascade lift. Each stage slides straight up on the one below; the equalities below make all
-           three slide the same (a cascade: the claw rises 3 x lift1). ESTIMATE: each slides 0 to 10 in (nothing
+           three slide the same (a cascade: the claw rises 3 x lift1). ESTIMATE: each slides 0 to 12 in (nothing
            in the CAD stops a stage; the carriage's 5 in on stage 2's 15 in allow 10), friction 20 kg in/s^2 (about
            0.5 N, string and channels) and damping 0.5 kg/s on each -->
       <!-- Stage 1: two 15 in channels and two 4 in standoffs (CAD). 0.226 kg, centre of mass (0, 0.36, 10.11) -->
       <body name="stage1">
-        <joint name="lift1" type="slide" axis="0 0 1" range="0 10" solreflimit="0.004 1" frictionloss="20" damping="0.5"/>
+        <joint name="lift1" type="slide" axis="0 0 1" range="0 12" solreflimit="0.004 1" frictionloss="20" damping="0.5"/>
         <inertial pos="0.0003 0.3575 10.1115" mass="0.22586" fullinertia="6.3047 7.6228 1.3632 -4.5515e-05 -2.2312e-05 -0.026703"/>
         <geom name="stage1_channel_l" class="frame" type="mesh" mesh="robot_stage1_channel_l"/>
         <geom name="stage1_channel_r" class="frame" type="mesh" mesh="robot_stage1_channel_r"/>
@@ -290,7 +385,7 @@
         <geom name="stage1_standoff2" class="frame" type="mesh" mesh="robot_stage1_standoff2"/>
         <!-- Stage 2: two 15 in channels and two 6 in standoffs (CAD). 0.204 kg, centre of mass (0, 1.25, 10.32) -->
         <body name="stage2">
-          <joint name="lift2" type="slide" axis="0 0 1" range="0 10" solreflimit="0.004 1" frictionloss="20" damping="0.5"/>
+          <joint name="lift2" type="slide" axis="0 0 1" range="0 12" solreflimit="0.004 1" frictionloss="20" damping="0.5"/>
           <inertial pos="0.0003 1.248 10.32" mass="0.20387" fullinertia="5.2193 6.7504 1.5742 3.8502e-05 8.0876e-06 4.0065e-07"/>
           <geom name="stage2_channel_l" class="frame" type="mesh" mesh="robot_stage2_channel_l"/>
           <geom name="stage2_channel_r" class="frame" type="mesh" mesh="robot_stage2_channel_r"/>
@@ -299,9 +394,9 @@
           <!-- The carriage: two 5 in channels, the claw mount, the backstop plate, the claw motor and the 18
                spacers that join them (CAD). 0.391 kg, centre of mass (-0.05, 3.31, 5.43) -->
           <body name="carriage">
-            <joint name="lift3" type="slide" axis="0 0 1" range="0 10" solreflimit="0.004 1" frictionloss="20" damping="0.5"/>
+            <joint name="lift3" type="slide" axis="0 0 1" range="0 12" solreflimit="0.004 1" frictionloss="20" damping="0.5"/>
             <inertial pos="-0.0531 3.3075 5.4346" mass="0.39119" fullinertia="1.3479 2.0446 1.2332 0.0048769 0.091129 0.13065"/>
-            <geom name="carriage_distance" class="frame" type="mesh" mesh="robot_carriage_distance"/>
+            <geom name="carriage_distance" class="frame" type="mesh" mesh="robot_carriage_distance" contype="0" conaffinity="0"/>
             <geom name="carriage_channel_l" class="frame" type="mesh" mesh="robot_carriage_channel_l"/>
             <geom name="carriage_channel_r" class="frame" type="mesh" mesh="robot_carriage_channel_r"/>
             <geom name="carriage_standoff" class="frame" type="mesh" mesh="robot_carriage_standoff"/>
@@ -548,10 +643,10 @@
   </worldbody>
 
   <tendon>
-    <!-- The string: lift1 - 0.25 x winch can't go below 0, so winding the winch (+) pulls the lift up and the
-         string goes slack if something holds the lift up. ESTIMATE: 0.25 in per radian (a 0.5 in drum); the engine
+    <!-- The string: lift1 - 0.4 x winch can't go below 0, so winding the winch (+) pulls the lift up and the
+         string goes slack if something holds the lift up. 0.52 in per radian (a 1.04 in drum: with a piece the claw climbs 25.7 in/s, 36 in in about 1.45 s); the engine
          rewrites it from SIM3D_LIFT_IN_PER_DEG (claw travel = 3 x lift1) -->
-    <fixed name="string" limited="true" range="0 1000" solreflimit="0.004 1"><joint joint="lift1" coef="1"/><joint joint="winch" coef="-0.25"/></fixed>
+    <fixed name="string" limited="true" range="0 1000" solreflimit="0.004 1"><joint joint="lift1" coef="1"/><joint joint="winch" coef="-0.52"/></fixed>
     <!-- The pawls: the axle can't turn ahead of the carrier (the winch) past the tooth a pawl sits behind
          (the upper limit, which the engine moves; it starts at 0) -->
     <fixed name="pawl" limited="true" range="-1e6 0" solreflimit="0.004 1" damping="0.005"><joint joint="axle" coef="1"/><joint joint="winch" coef="-1"/></fixed>

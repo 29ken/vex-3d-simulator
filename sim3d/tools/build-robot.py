@@ -54,10 +54,11 @@ STAGE_Y = (-0.063, 0.811, 1.685)
 ON_AXIS = 0.06                          # in: a part whose box centre is this close to a shaft's axis is on that shaft
 
 # ---- Mechanism numbers that aren't in the CAD ----
-DRUM_R = 0.25           # ESTIMATE: in of string per radian of winch (a 0.5 in drum, sim3d/README.md); the engine rewrites it
-LIFT_TRAVEL = 10.0      # ESTIMATE: in each stage slides. Nothing in the CAD stops a stage; the carriage (5 in) on
+DRUM_R = 0.52           # in of string per radian of winch (a 1.04 in drum): with a piece the claw climbs 25.7 in/s, 36 in in about 1.45 s; the engine rewrites it
+LIFT_TRAVEL = 12.0      # ESTIMATE: in each stage slides. Nothing in the CAD stops a stage; the carriage (5 in) on
                         # stage 2 (15 in) can rise 10 in before its top passes stage 2's top, and the equalities tie all
-                        # three stages together, so all three get 10 (stage overlaps then 5 and 5.25 in). Claw travel 30 in.
+                        # three stages together. 12 (stage overlaps 3 and 3.25 in, claw travel 36 in) because the real
+                        # robot stacks six high on an alliance goal (901E, 2026-12-23), which takes 35.1 in.
 # How far the claw's arms swing, as the distance between the two rollers' axles. Measured in Ken's video of the real claw
 # (~/Downloads/IMG_0953.mov, 2026-12-21), scaled by its 2 in wheels: a camera fitted to six frames, to 1 to 2 px. Shut with
 # nothing in it (the wheels spinning) 2.9 to 3.3 in; open 6.0 to 6.4 in. A distance, not an angle, because the CAD's arms
@@ -756,6 +757,11 @@ def write_xml(path, shapes, mass, spin, notes, totals, flaps):
                 lo, hi = s[3]
                 cls = "flap" if s[0] == "flap" else "frame"
                 w(f'{ind}<geom name="{s[5]}" class="{cls}" type="box" pos="{vec((lo + hi) / 2)}" size="{vec((hi - lo) / 2)}"/>')
+            elif s[5] == "carriage_distance":
+                # The front distance sensor: 0.1 in ahead of the backstop in the CAD, behind its window. Its corner caught a
+                # Cup's rim as the claw let go, and flipped the Cup and Pin forward; the real ones drop straight down
+                # (901E, 2026-12-23), so it touches nothing. Drawn, and its beam still starts there.
+                w(f'{ind}<geom name="{s[5]}" class="frame" type="mesh" mesh="robot_{s[5]}" contype="0" conaffinity="0"/>')
             else:
                 w(f'{ind}<geom name="{s[5]}" class="frame" type="mesh" mesh="robot_{s[5]}"/>')
 
@@ -1011,7 +1017,7 @@ def write_xml(path, shapes, mass, spin, notes, totals, flaps):
     w("")
     w("  <tendon>")
     w(f"    <!-- The string: lift1 - {DRUM_R} x winch can't go below 0, so winding the winch (+) pulls the lift up and the")
-    w(f"         string goes slack if something holds the lift up. ESTIMATE: {DRUM_R} in per radian (a 0.5 in drum); the engine")
+    w(f"         string goes slack if something holds the lift up. {DRUM_R} in per radian (a {2 * DRUM_R} in drum: with a piece the claw climbs 25.7 in/s, 36 in in about 1.45 s); the engine")
     w("         rewrites it from SIM3D_LIFT_IN_PER_DEG (claw travel = 3 x lift1) -->")
     w(f'    <fixed name="string" limited="true" range="0 1000" solreflimit="{STOP}"><joint joint="lift1" coef="1"/><joint joint="winch" coef="{f(-DRUM_R)}"/></fixed>')
     w(f"    <!-- The pawls: the axle can't turn ahead of the carrier (the winch) past the tooth a pawl sits behind")
@@ -1209,3 +1215,6 @@ def main():
 
 if __name__ == "__main__":
     main()
+    # Round shapes where the robot meets a goal, in sim3d/model (smooth-goal-contact.py says why)
+    import subprocess, sys
+    subprocess.run([sys.executable, '-I', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'smooth-goal-contact.py')], check=True)
