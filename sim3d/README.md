@@ -229,7 +229,56 @@ measure the ones that matter most. The ones marked **matters** change what the r
 | Claw motor's push while turning | 0.23 N·m at 200 rpm | VEX's 5.5 W, 0.5 N·m and 200 rpm limits, with a straight line to 300 rpm (`LINE_55W` in `engine3d.cpp`) | the claw's current and speed, empty |
 | Motors' rotors, gearbox friction | small | `tools/build-robot.py` | - |
 
-## 168 in Skills (2026-12-24, newest notes)
+## Solo AWP's 7th half (2026-12-25, newest notes)
+
+Solo AWP now runs its sixth step inside the 15 s: the wall stack by the bottom black goal, onto that goal.
+That is a third piece there and the 7th pin half, the count a Signature event or region championship asks
+for (7 halves on 3 goals). The robot's own numbers are as they were (`src/rw-config.cpp`, the lift, every
+simulator setting); the time came out of waits. Whole runs, default settings, the real 15 s clock, seeds 1
+to 48 of each start:
+
+| | 7 halves on 3 goals, last piece let go before the buzzer | 6 halves on 3 goals | win point lost |
+|---|---|---|---|
+| Red Solo AWP | 47 of 48 | 1 (still holding the piece at the buzzer) | 0 |
+| Red Right AWP | 45 of 48 | 3 (holding) | 0 |
+| Blue Solo AWP | 45 of 48 | 3 (2 holding, 1 left step 6 out by the clock) | 0 |
+| Blue Right AWP | 46 of 48 | 2 (left step 6 out by the clock) | 0 |
+| all four | 183 of 192 | 9 | 0 |
+
+Both toggles are our colour and the robot is off the wall in all 192. The route as it was, Red Solo AWP over
+the same 48 seeds: 6 halves in 45, and in 3 the bottom toggle rolled on past red to yellow (4 halves, no
+win point); step 6 never started. The other eight match routes and Skills are untouched: 24 match runs and
+5 Skills runs are the same, line for line, as before.
+
+The simulator's own count says 7 halves in the "holding" runs too (it counts the pin riding in a held
+cup). They are not counted here: the cup is still in the claw.
+
+**How close it is.** The last piece is let go 14.63 to 14.98 s in, 14.8 on average. A tenth of a second lost
+anywhere moves about one run in five from the first column to the second. Nothing moves to
+the third: the robot is off the wall again 1.6 to 1.9 s after the toggle, and step 6 only starts with 2.25 s
+or more left (`AWP_LAST_STACK_S`).
+
+**Where the time came from.** With all six steps as first written, on a clock let run on, the last piece was
+let go 15.37 to 15.84 s in (48 runs): never inside the period.
+
+| change | what it gave |
+|---|---|
+| the short waits Skills has (`quickHolds()`) | 0.6 s: let go 14.65 to 15.24 s, inside 15 s in 39 runs of 48 |
+| the drive in at a wall stack ends once the robot has stopped against the stack (`raceTheBuzzer()`). RW's follower only ends at its path's end, and a robot an inch to one side never gets there: it sat against the stack for 0.2 to 0.35 s more, 21 runs in 48 at the second stack | 0.08 s on average, and the slow runs: 14.72 to 15.13 s, inside 15 s in 45 of 48 |
+| no turn to face the goal after the last wall stack's back-out; the drive in steers there by itself | 0.1 s, and a better placing: over Red Solo and Red Right, 92 placed of 96 and none off the goal, against 84 and 5 |
+| with less left than the set-down takes, the claw opens at once (`raceTheBuzzer()`) | up to 0.07 s, in the 1 to 5 runs of 48 that need it |
+
+**The bottom toggle** is now backed onto 0.7 in further from its middle (`AWP_TOGGLE_OUT_IN`). The robot ends
+up to 0.6 in either side of its aim there, and when it landed under 5.0 in from the toggle's middle the
+second flap rolled the toggle on past red, 5 runs in 19. From 5.0 to 7.7 in it never did, in over 200 runs.
+With the aim 0.4 in out it still happened once in 48.
+
+Tried and left out: a faster run at the second wall stack (57 or 50 in/s for 40: 0.06 s sooner at the stack,
+0.14 s later into the goal); no turn to face the goal after the first two wall stacks either (one piece
+missed its goal, 1 run in 96); and the early end of the drive in at a wall stack in Skills (168 in 45 runs
+of 48 where it was 48 of 48), so Skills does not use it.
+
+## 168 in Skills (2026-12-24)
 
 Skills now places 16 pins: 168. The robot's own numbers are as they were: top speed, acceleration and
 cornering limit (`src/rw-config.cpp`), the lift's speed, and every simulator setting. The 4 s came out of
